@@ -59,6 +59,20 @@ UFS: `google,ufshc` 0x3c400000, behind an SMMUv3, the boot device. LUN 0's own t
 (`pull-boot-info.sh`): 62,387,200 blocks of 4096, 35 partitions, `userdata` sda35 LBA 4,597,990..62,387,194
 and `userdata_exp.ai` sda34 (8 GiB) before it; `tools/mustang_install.py` holds the constants.
 
+## Cameras
+
+The four lwis camera nodes of the live tree (the common lga camera table is the Pixel 10's and names other sensors):
+
+| Camera | node-name | Bus | Address | Notes |
+|---|---|---|---|---|
+| main | `sensor-boitata` | I3C `i3c-master@3bf11000` (bus 1) | 0x3d | 16-bit registers; reset `lsios` pad 13; MCLK2 (`lsios_mclk2_clk`); `gpio4` supply |
+| front | `sensor-taotie-front` | I2C 8 (`i2c@3a311000`) | 0x1a | 16-bit; reset `lsioe` pad 6; MCLK3 |
+| ultra-wide | `sensor-taotie-uw` | I2C 13 (`i2c@3a361000`) | 0x1a | 16-bit; reset `lsioe` pad 10; MCLK1 |
+| telephoto | `sensor-taotie-tele` | I2C 3 (`i2c@3bf31000`) | 0x33 | 16-bit; reset `lsios` pad 21; MCLK6; OIS reset `lsios` pad 30 |
+
+Flash: `flash-lm3644` on I2C bus 7 (`lsioe_cli7_i2c`), 0x63, enable `lsios` pad 22 (the common driver's bus,
+address and pad already match).
+
 ## Always-on core
 
 `aoc@9000000` (`google,aoc`, memory at 0x8d200000) is told the board's numbers at start: this phone's own tree has
