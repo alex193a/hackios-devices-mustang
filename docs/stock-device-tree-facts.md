@@ -111,3 +111,21 @@ firmware files are to be read before the driver is tried on it.
 - the Wi-Fi chip's PCI id and its firmware/calibration file names;
 - which UART Bluetooth uses and its firmware file;
 - whether the camera, audio and sensor blocks of the Pixel 10 Pro XL match the lga drivers' tables.
+
+## Sensors
+
+From the phone's own sensor registry (`/vendor/etc/sensors/registry/mustang_common.reg` in the vendor image): the same
+four chips the lga sensor driver was written for are listed (ICM-45631 accelerometer/gyroscope, MMC5616WA compass,
+SPL07003 barometer, TMD3743 light/proximity), on buses i2c2, i3c0/i3c4 and spi3. In addition the registry has a VD6282
+spectral/flicker sensor and an MLX90632 FIR temperature sensor, which scion's lga sensor driver does not read.
+
+## Wi-Fi and Bluetooth
+
+`vendor_dlkm/etc/init.insmod.mustang.cfg` loads `bcmdhd4390.ko` (the Pixel 10 loads `bcmdhd4383.ko`). Its PCI table is
+14e4:4390 (BCM4390), and `/vendor/firmware` has revision b1's files: `fw_bcmdhd.bin_4390_b1` (2,525,684 bytes),
+`bcmdhd.cal_4390_b1` (22,335), `bcmdhd_clm.blob_4390_b1` (27,996), `bcmdhd_txcap.blob_4390_b1` (2,883). The PCIe port is
+port 1 with generation 3 and 0x51 receive credits (see above). Bluetooth is the BCM4390's other half on the same UART
+(0x3a352000, LSIO_E CLI12, 2 words / pads as every lga) and the same DA9188 lines (pads 19/20 virtual, wire 38/39,
+`da9188_vgpio` `VBR_ON_IN`/`VBR_ON_LE`); its patch is `/vendor/firmware/brcm/BCM.hcd` (824,184 bytes in
+CP4A.261205.008.B3). The phone-side files/IDs/chip name are in scion (`hakios.bcm4390.h`); the shared brcmfmac chip
+tables still need BCM4390's chip ID 0x4390, RAM base and power-domain entries.

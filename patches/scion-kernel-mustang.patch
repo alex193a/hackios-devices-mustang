@@ -1,3 +1,46 @@
+diff --git a/drivers/bluetooth/conf b/drivers/bluetooth/conf
+index 2490b24..f716ed0 100644
+--- a/drivers/bluetooth/conf
++++ b/drivers/bluetooth/conf
+@@ -38,7 +38,7 @@ driver LGA_BT
+ 	file    bsd/dev/hakios.lga_bt_phone.c
+ 	requires BCM_BT LGA_CPM LGA_GPIO VENDOR_FILE WIFI_STA
+ 	default n
+-	help    the Pixel 10's Bluetooth (the other half of its Wi-Fi's BCM4383, on a DesignWare serial port of the Tensor G5).
++	help    the Pixel 10's Bluetooth (the other half of its Wi-Fi's BCM4383, or a BCM4390 on the Pixel 10 Pro XL, on a DesignWare serial port of the Tensor G5).
+ 	help    lga_bt=1 a look; 2 the port powered; 3 its own loop; 4 the chip switched on; 5 its version; 6 the phone's own patch;
+ 	help    7 4 Mbaud, the phone's own address, and the chip kept for the console and iOS. From 4 on it needs lga_bt_power=1
+ 	help    (two pads of the power chip) and waits for Wi-Fi (lga_wifi=5). Needs lga_cpm=3, lga_gpio=2 and the phone's storage.
+diff --git a/drivers/bluetooth/lga/hakios.lga_bt.c b/drivers/bluetooth/lga/hakios.lga_bt.c
+index ff69878..85fc6f2 100644
+--- a/drivers/bluetooth/lga/hakios.lga_bt.c
++++ b/drivers/bluetooth/lga/hakios.lga_bt.c
+@@ -105,8 +105,11 @@ static void
+ run(void)
+ {
+ 	bool kept = false;
++	const bool mustang = lga_board_is_mustang();
+ 
+-	say("lga_bt: lga_bt=%u: the Pixel 10's BCM4383, its Bluetooth half (docs/pixel10-bluetooth.md)\n", step);
++	port.link.chip = mustang ? "BCM4390" : "BCM4383";
++	say("lga_bt: lga_bt=%u: %s, its Bluetooth half (docs/pixel10-bluetooth.md)\n", step,
++	    mustang ? "the Pixel 10 Pro XL's BCM4390" : "the Pixel 10's BCM4383");
+ 	if (!lga_board_is_phone()) {
+ 		say("lga_bt: this is not the phone: nothing is done\n");
+ 		return;
+diff --git a/drivers/bluetooth/lga/hakios.lga_bt_phone.c b/drivers/bluetooth/lga/hakios.lga_bt_phone.c
+index cecc730..7fabf07 100644
+--- a/drivers/bluetooth/lga/hakios.lga_bt_phone.c
++++ b/drivers/bluetooth/lga/hakios.lga_bt_phone.c
+@@ -17,7 +17,7 @@
+ #include "hakios.vendor_file.h"
+ 
+ #define STORAGE_WAIT_S  60
+-#define PATCH_FILE      "/firmware/brcm/BCM.hcd"        /* Google's for the BCM4383A3: 628216 bytes in CP3A.261005.005 */
++#define PATCH_FILE      "/firmware/brcm/BCM.hcd"        /* Google's patch: BCM4383A3 628216 bytes in CP3A.261005.005; BCM4390 b1 824184 in CP4A.261205.008.B3 */
+ #define PATCH_MOST      (1u << 20)
+ 
+ static uint8_t address[6];                      /* in HCI's order */
 diff --git a/drivers/camera/lga/factory/hakios.lga_cam_factory.c b/drivers/camera/lga/factory/hakios.lga_cam_factory.c
 index a0e9f71..f35dacd 100644
 --- a/drivers/camera/lga/factory/hakios.lga_cam_factory.c
@@ -887,6 +930,18 @@ index 2a4c6dc..477bf17 100644
  
  driver LGA_SENSORS
  	file    bsd/dev/hakios.lga_sensors.c
+diff --git a/drivers/map b/drivers/map
+index f2f3b1e..fafb89e 100644
+--- a/drivers/map
++++ b/drivers/map
+@@ -321,6 +321,7 @@ wifi/brcmfmac bsd/dev/hakios.brcmfmac_internal.h
+ wifi/brcmfmac bsd/dev/hakios.brcmfmac_intx.c
+ wifi/brcmfmac bsd/dev/hakios.bcm4361.c
+ wifi/brcmfmac bsd/dev/hakios.bcm4383.h
++wifi/brcmfmac bsd/dev/hakios.bcm4390.h
+ wifi/lx  bsd/dev/hakios.mac_scrub.h
+ wifi/lx  bsd/dev/hakios.radio_port.h
+ wifi/lga bsd/dev/hakios.lga_wifi.c
 diff --git a/drivers/soc/lga/aoc/hakios.aoc_params.h b/drivers/soc/lga/aoc/hakios.aoc_params.h
 index 6b6ae65..ec43ed7 100644
 --- a/drivers/soc/lga/aoc/hakios.aoc_params.h
@@ -1114,6 +1169,253 @@ index 8c6caba..9f78b2a 100644
  /* the generation a link is trained to at most: the one asked for (the modem's boot ROM only knows the first), never above the port's */
  static inline uint8_t
  lga_pcie_speed(const struct lga_pcie_port *p, uint8_t asked)
+diff --git a/drivers/wifi/brcmfmac/hakios.bcm4390.h b/drivers/wifi/brcmfmac/hakios.bcm4390.h
+new file mode 100644
+index 0000000..0c74b11
+--- /dev/null
++++ b/drivers/wifi/brcmfmac/hakios.bcm4390.h
+@@ -0,0 +1,82 @@
++// SPDX-License-Identifier: MIT-0
++/*
++ * Broadcom's BCM4390 (the Pixel 10 Pro XL's Wi-Fi and Bluetooth half, revision b1) as a phone's driver has to know it
++ * before brcmfmac runs on it: its PCI identity, and which of the vendor's files stands for each file brcmfmac asks for.
++ * Facts, in plain C (tools/bcm4390-test.sh).
++ *
++ * The phone's own vendor image loads bcmdhd4390.ko and carries that revision's firmware: fw_bcmdhd.bin_4390_b1 (2,525,684
++ * bytes), bcmdhd.cal_4390_b1 (22,335), bcmdhd_clm.blob_4390_b1 (27,996) and bcmdhd_txcap.blob_4390_b1 (2,883), all in
++ * /vendor/firmware. The module's PCI table names 14e4:4390. brcmfmac asks for "brcmfmac4390b1-pcie.<kind>". Only revision
++ * b1 is known: the files are per revision, and none is given to another. The shared brcmfmac chip tables still need the
++ * BCM4390's entries (chip ID 0x4390, RAM base and power domain).
++ */
++#ifndef _HAKIOS_BCM4390_H_
++#define _HAKIOS_BCM4390_H_
++
++#include <stdbool.h>
++#include <stddef.h>
++#include <stdint.h>
++
++#define BCM4390_PCI_VENDOR      0x14e4
++#define BCM4390_PCI_DEVICE      0x4390
++#define BCM4390_NAME            "brcmfmac4390b1-pcie."
++
++struct bcm4390_file {
++	const char *asked;                      /* what brcmfmac's name ends with */
++	const char *vendor;                     /* the vendor's name for it */
++	uint32_t least, most;                   /* a file outside these is not it */
++	bool needed;                            /* without it the chip is not started */
++};
++
++#define BCM4390_FILES   4
++
++static const struct bcm4390_file bcm4390_files[BCM4390_FILES] = {
++	{ "bin", "fw_bcmdhd.bin_4390_b1", 2u << 20, 4u << 20, true },           /* 2,525,684 bytes in CP4A.261205.008.B3 */
++	{ "txt", "bcmdhd.cal_4390_b1", 256, 64u << 10, true },                  /* the NVRAM, 22,335 bytes */
++	{ "clm_blob", "bcmdhd_clm.blob_4390_b1", 256, 512u << 10, true },       /* what the law allows, by country, 27,996 bytes */
++	{ "txcap_blob", "bcmdhd_txcap.blob_4390_b1", 16, 512u << 10, false },   /* the phone's own limits, 2,883 bytes */
++};
++
++static inline bool
++bcm4390_is(unsigned vendor, unsigned device)
++{
++	return vendor == BCM4390_PCI_VENDOR && device == BCM4390_PCI_DEVICE;
++}
++
++/* which file brcmfmac means by this name, or -1: only its own names for this chip and revision, a directory before them or not */
++static inline int
++bcm4390_file(const char *name)
++{
++	const char *last = name;
++
++	for (const char *p = name; *p != 0; p++) {
++		if (*p == '/') {
++			last = p + 1;
++		}
++	}
++	for (const char *p = BCM4390_NAME; *p != 0; p++, last++) {
++		if (*last != *p) {
++			return -1;
++		}
++	}
++	for (int i = 0; i < BCM4390_FILES; i++) {
++		const char *a = bcm4390_files[i].asked, *b = last;
++
++		while (*a != 0 && *a == *b) {
++			a++;
++			b++;
++		}
++		if (*a == 0 && *b == 0) {
++			return i;
++		}
++	}
++	return -1;
++}
++
++static inline bool
++bcm4390_file_size_ok(int file, uint64_t size)
++{
++	return file >= 0 && file < BCM4390_FILES && size >= bcm4390_files[file].least && size <= bcm4390_files[file].most;
++}
++
++#endif /* _HAKIOS_BCM4390_H_ */
+diff --git a/drivers/wifi/conf b/drivers/wifi/conf
+index f9eca2f..fc9dd7a 100644
+--- a/drivers/wifi/conf
++++ b/drivers/wifi/conf
+@@ -50,7 +50,7 @@ driver LGA_WIFI
+ 	file    bsd/dev/hakios.lga_wifi_phone.c
+ 	requires LGA_PCIE VENDOR_FILE BRCMFMAC WIFI_STA
+ 	default n
+-	help    the Pixel 10's Wi-Fi (Broadcom's BCM4383 on port 1 of the Tensor G5's PCIe), with Linux's brcmfmac: the object of
++	help    the Pixel 10's Wi-Fi (Broadcom's BCM4383; on the Pixel 10 Pro XL a BCM4390, port 1 of the Tensor G5's PCIe), with Linux's brcmfmac: the object of
+ 	help    tools/mk-brcmfmac.sh bcm4383. lga_wifi=1 a look; 2 the chip powered and named; 3 the phone's own firmware started in
+ 	help    it; 4 one scan, iOS not told; 5 iOS's Wi-Fi. Its files are read from the phone's own /vendor at run time. Needs
+ 	help    lga_cpm=3, lga_gpio=2 and the phone's storage. Off until asked for. Not run on a phone (docs/pixel10-wifi.md)
+diff --git a/drivers/wifi/lga/hakios.lga_wifi.c b/drivers/wifi/lga/hakios.lga_wifi.c
+index b215ed1..6ea2905 100644
+--- a/drivers/wifi/lga/hakios.lga_wifi.c
++++ b/drivers/wifi/lga/hakios.lga_wifi.c
+@@ -43,6 +43,8 @@
+ #include <sys/hakios.xnu.h>
+ #include <sys/systm.h>
+ #include "hakios.bcm4383.h"
++#include "hakios.bcm4390.h"
++#include "hakios.lga_board.h"
+ #include "hakios.lga_pcie.h"
+ #include "hakios.lga_wifi_internal.h"
+ #include "hakios.lga_wifi_plan.h"
+@@ -62,6 +64,12 @@ static volatile bool chip_there;                /* the port is up and chip is wh
+ 
+ /* ---- what the shared half asks (hakios.radio_port.h) ---------------------------------------------------------- */
+ 
++static const char *
++wifi_chip_name(void)
++{
++	return lga_board_is_mustang() ? "BCM4390" : "BCM4383";
++}
++
+ static bool
+ radio_option(const char *name, uint32_t *value)
+ {
+@@ -79,7 +87,7 @@ radio_option(const char *name, uint32_t *value)
+ static const uint8_t *
+ radio_file(const char *name, uint64_t *size)
+ {
+-	int i = bcm4383_file(name);
++	int i = lga_board_is_mustang() ? bcm4390_file(name) : bcm4383_file(name);
+ 
+ 	if (i < 0 || phone.file[i].data == NULL) {
+ 		return NULL;
+@@ -152,7 +160,7 @@ radio_off(void)
+ }
+ 
+ static struct hakios_radio_port radio = {
+-	.what = "the Pixel 10's BCM4383",
++	.what = "the phone's Broadcom Wi-Fi",
+ 	.option = radio_option,
+ 	.file = radio_file,
+ 	.address = radio_address,
+@@ -173,6 +181,7 @@ chip_up(void)
+ 	const struct hakios_lga_pcie_want want = { .step = plan.pcie, .mastering = false, .phy_table = phone.phy.data,
+ 		.phy_table_length = (size_t)phone.phy.size };
+ 	const char *why = hakios_lga_pcie_bring_up(LGA_WIFI_PORT, &want);
++	const bool mustang = lga_board_is_mustang();
+ 
+ 	if (why != NULL) {
+ 		say("lga_wifi: the port: %s\n", why);
+@@ -181,13 +190,15 @@ chip_up(void)
+ 	if (plan.pcie < 5) {
+ 		return true;
+ 	}
+-	if (!hakios_lga_pcie_endpoint(LGA_WIFI_PORT, &chip) || !bcm4383_is(chip.ident.vendor, chip.ident.device)) {
+-		say("lga_wifi: WHAT IS BEHIND THE PORT IS NOT THE BCM4383 (%04x:%04x): left alone\n", chip.ident.vendor, chip.ident.device);
++	if (!hakios_lga_pcie_endpoint(LGA_WIFI_PORT, &chip) ||
++	    !(mustang ? bcm4390_is(chip.ident.vendor, chip.ident.device) : bcm4383_is(chip.ident.vendor, chip.ident.device))) {
++		say("lga_wifi: WHAT IS BEHIND THE PORT IS NOT THE %s (%04x:%04x): left alone\n", wifi_chip_name(), chip.ident.vendor,
++		    chip.ident.device);
+ 		radio_off();
+ 		return false;
+ 	}
+-	say("lga_wifi: THE BCM4383 IS THERE: %04x:%04x, link generation %u on %u lane(s)\n", chip.ident.vendor, chip.ident.device,
+-	    chip.speed, chip.width);
++	say("lga_wifi: THE %s IS THERE: %04x:%04x, link generation %u on %u lane(s)\n", wifi_chip_name(), chip.ident.vendor,
++	    chip.ident.device, chip.speed, chip.width);
+ 	chip_there = true;
+ 	return true;
+ }
+@@ -245,6 +256,7 @@ run(void)
+ {
+ 	bool good = true;
+ 
++	radio.what = lga_board_is_mustang() ? "the Pixel 10 Pro XL's BCM4390" : "the Pixel 10's BCM4383";
+ 	say("lga_wifi: lga_wifi=%u: %s, step by step (docs/pixel10-wifi.md)\n", step, radio.what);
+ 	if (step >= 2) {
+ 		uint32_t coherent = 1;
+diff --git a/drivers/wifi/lga/hakios.lga_wifi_internal.h b/drivers/wifi/lga/hakios.lga_wifi_internal.h
+index 5421fc2..7d1d885 100644
+--- a/drivers/wifi/lga/hakios.lga_wifi_internal.h
++++ b/drivers/wifi/lga/hakios.lga_wifi_internal.h
+@@ -6,6 +6,7 @@
+ #include <stdint.h>
+ #include "hakios.bcm4383.h"
+ 
++#define LGA_WIFI_FILES  4               /* both chips' table: four files */
+ struct lga_wifi_file {
+ 	const uint8_t *data;                    /* NULL: not there */
+ 	uint64_t size;
+@@ -16,7 +17,7 @@ struct lga_wifi_phone {
+ 	uint8_t address[6];
+ 	bool has_address;
+ 	char slot;                              /* 'a', 'b', or 0: nobody said */
+-	struct lga_wifi_file file[BCM4383_FILES];
++	struct lga_wifi_file file[LGA_WIFI_FILES];
+ 	struct lga_wifi_file phy;               /* the PCIe PHY's corrections */
+ };
+ 
+diff --git a/drivers/wifi/lga/hakios.lga_wifi_phone.c b/drivers/wifi/lga/hakios.lga_wifi_phone.c
+index 2786743..e8c7a18 100644
+--- a/drivers/wifi/lga/hakios.lga_wifi_phone.c
++++ b/drivers/wifi/lga/hakios.lga_wifi_phone.c
+@@ -14,7 +14,9 @@
+ #include <sys/hakios.log.h>
+ #include <sys/hakios.xnu.h>
+ #include <sys/systm.h>
++#include "hakios.bcm4390.h"
+ #include "hakios.lga_abl.h"
++#include "hakios.lga_board.h"
+ #include "hakios.lga_pcie_phy_table.h"
+ #include "hakios.lga_wifi_internal.h"
+ #include "hakios.lga_wifi_plan.h"
+@@ -77,14 +79,23 @@ lga_wifi_read_files(struct lga_wifi_phone *phone, bool radio)
+ 	if (phy != 0 && !read_one(vendor, PHY_FILE, LGA_PCIE_PHY_FILE, LGA_PCIE_PHY_FILE, &phone->phy)) {
+ 		say("lga_wifi: without the phone's corrections the PHY runs on its ROM's firmware alone\n");
+ 	}
+-	for (int i = 0; radio && i < BCM4383_FILES; i++) {
+-		const struct bcm4383_file *f = &bcm4383_files[i];
+-		char path[64];
++	if (radio) {
++		const bool mustang = lga_board_is_mustang();
++		const int files = mustang ? BCM4390_FILES : BCM4383_FILES;
+ 
+-		snprintf(path, sizeof(path), "/firmware/%s", f->vendor);
+-		if (!read_one(vendor, path, f->least, f->most, &phone->file[i]) && f->needed) {
+-			say("lga_wifi: THE RADIO IS NOT STARTED WITHOUT %s\n", f->vendor);
+-			complete = false;
++		for (int i = 0; i < files; i++) {
++			const struct bcm4383_file *f = mustang ? 0 : &bcm4383_files[i];
++			const struct bcm4390_file *g = mustang ? &bcm4390_files[i] : 0;
++			const char *name = mustang ? g->vendor : f->vendor;
++			const uint32_t least = mustang ? g->least : f->least, most = mustang ? g->most : f->most;
++			const bool needed = mustang ? g->needed : f->needed;
++			char path[64];
++
++			snprintf(path, sizeof(path), "/firmware/%s", name);
++			if (!read_one(vendor, path, least, most, &phone->file[i]) && needed) {
++				say("lga_wifi: THE RADIO IS NOT STARTED WITHOUT %s\n", name);
++				complete = false;
++			}
+ 		}
+ 	}
+ 	hakios_vendor_close(vendor);
 diff --git a/mkxnuimg.py b/mkxnuimg.py
 index ac4fe5c..d22e3cd 100755
 --- a/mkxnuimg.py
@@ -1151,6 +1453,121 @@ index 056b3e8..06f9ba6 100644
  char hakios_lga_abl_slot(void) { return 'a'; }
  
  /* ---- memory and registers ---- */
+diff --git a/tools/arch-layers.conf b/tools/arch-layers.conf
+index aecd6c1..4f32a1e 100644
+--- a/tools/arch-layers.conf
++++ b/tools/arch-layers.conf
+@@ -202,6 +202,7 @@ codec  drivers/soc/lga/pcie/hakios.lga_pcie_regs.h
+ codec  drivers/soc/fdt/hakios.fdt_ro.h                # one property of the boot loader's device tree, by its path
+ codec  drivers/storage/super/hakios.lpro.h            # a logical partition of Android's super: its metadata and its bytes, read only
+ codec  drivers/wifi/brcmfmac/hakios.bcm4383.h         # the Pixel 10's radio: its PCI name, its files' names and sizes
++codec  drivers/wifi/brcmfmac/hakios.bcm4390.h         # the Pixel 10 Pro XL's radio: its PCI name, its files' names and sizes
+ codec  drivers/wifi/lx/hakios.mac_scrub.h             # a line of the log without the hardware addresses in it
+ codec  drivers/soc/lga/pcie/hakios.lga_pcie_smmu.h      # ... and what the SMMU in front of them does with a chip's reads and writes
+ codec  drivers/wifi/lga/hakios.lga_wifi_plan.h        # lga_wifi='s steps
+diff --git a/tools/bcm4390-test.sh b/tools/bcm4390-test.sh
+new file mode 100644
+index 0000000..bf7cf44
+--- /dev/null
++++ b/tools/bcm4390-test.sh
+@@ -0,0 +1,48 @@
++#!/bin/sh
++# SPDX-License-Identifier: MIT-0
++# The BCM4390, the Pixel 10 Pro XL's Wi-Fi/Bluetooth chip, as the phone's driver knows it (drivers/wifi/brcmfmac/hakios.bcm4390.h):
++# its PCI identity, the vendor's names for the files brcmfmac asks for and their size bounds, on this machine: tools/bcm4390_test.c
++# built under the sanitizers, then the same against copies of the header with one mistake in each.
++# usage: tools/bcm4390-test.sh
++set -e
++cd "$(dirname "$0")/.."
++tmp=$(mktemp -d)
++trap 'rm -rf "$tmp"' EXIT
++F=hakios.bcm4390.h
++build() {       # build <include dir> <output>
++	cc -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -I "$1" tools/bcm4390_test.c -o "$2"
++}
++mkdir "$tmp/right"
++cp drivers/wifi/brcmfmac/$F "$tmp/right/"
++build "$tmp/right" "$tmp/test"
++"$tmp/test"
++
++n=0
++mistake() {     # mistake <text as it is> <text with the mistake> <what it is>
++	n=$((n + 1))
++	mkdir "$tmp/m$n"
++	cp drivers/wifi/brcmfmac/$F "$tmp/m$n/"
++	python3 - "$tmp/m$n/$F" "$1" "$2" <<'PY'
++import sys
++path, was, bad = sys.argv[1:]
++text = open(path).read()
++if text.count(was) != 1:
++    sys.exit("bcm4390-test: the line of a mistake is not there exactly once: " + was)
++open(path, "w").write(text.replace(was, bad))
++PY
++	build "$tmp/m$n" "$tmp/m$n/test"
++	if "$tmp/m$n/test" >/dev/null 2>&1; then
++		echo "bcm4390-test: NOT CAUGHT: $3" >&2
++		exit 1
++	fi
++	echo "bcm4390-test: caught: $3"
++	rm -rf "$tmp/m$n"
++}
++mistake '#define BCM4390_PCI_DEVICE      0x4390' '#define BCM4390_PCI_DEVICE      0x4449' "a sister chip's PCI ID"
++mistake 'vendor == BCM4390_PCI_VENDOR && device' 'vendor != 0 && device' "another maker's chip taken"
++mistake '#define BCM4390_NAME            "brcmfmac4390b1-pcie."' '#define BCM4390_NAME            "brcmfmac4390"' "another revision given b1's files"
++mistake '"fw_bcmdhd.bin_4390_b1"' '"fw_bcmdhd.bin_4383_a3"' "the Pixel 10's firmware taken"
++mistake 'size >= bcm4390_files[file].least && ' '' 'a file cut short taken'
++mistake ' && size <= bcm4390_files[file].most' '' "a file larger than allowed taken"
++mistake 'file >= 0 && file < BCM4390_FILES &&' 'file < BCM4390_FILES &&' 'no file at all looked up'
++echo "bcm4390-test: all $n mistakes caught"
+diff --git a/tools/bcm4390_test.c b/tools/bcm4390_test.c
+new file mode 100644
+index 0000000..b6fbd1b
+--- /dev/null
++++ b/tools/bcm4390_test.c
+@@ -0,0 +1,43 @@
++// SPDX-License-Identifier: MIT-0
++/*
++ * The BCM4390 (the Pixel 10 Pro XL's Wi-Fi and Bluetooth chip, revision b1) as the phone's driver knows it before
++ * brcmfmac runs: its PCI identity, the vendor's names for the files brcmfmac asks for, and the size bounds
++ * (drivers/wifi/brcmfmac/hakios.bcm4390.h), on this machine. The numbers are written out, not taken from the header.
++ */
++#include <stdio.h>
++#include <string.h>
++#include "hakios.bcm4390.h"
++
++static int checks, failed;
++#define CHECK(c, what) do { checks++; if (!(c)) { failed++; printf("FAIL %s (line %d)\n", what, __LINE__); } } while (0)
++
++int
++main(void)
++{
++	/* the PCI identity from bcmdhd4390.ko's table */
++	CHECK(bcm4390_is(0x14e4, 0x4390), "14e4:4390 is it");
++	CHECK(!bcm4390_is(0x14e4, 0x4449) && !bcm4390_is(0x144d, 0x4390) && !bcm4390_is(0xffff, 0xffff), "nothing else is");
++
++	/* the files brcmfmac asks for, by the vendor's names */
++	CHECK(bcm4390_file("brcm/brcmfmac4390b1-pcie.bin") == 0 && strcmp(bcm4390_files[0].vendor, "fw_bcmdhd.bin_4390_b1") == 0, "the firmware");
++	CHECK(bcm4390_file("brcm/brcmfmac4390b1-pcie.txt") == 1 && strcmp(bcm4390_files[1].vendor, "bcmdhd.cal_4390_b1") == 0, "the NVRAM");
++	CHECK(bcm4390_file("brcm/brcmfmac4390b1-pcie.clm_blob") == 2 && strcmp(bcm4390_files[2].vendor, "bcmdhd_clm.blob_4390_b1") == 0, "the CLM");
++	CHECK(bcm4390_file("brcmfmac4390b1-pcie.txcap_blob") == 3 && strcmp(bcm4390_files[3].vendor, "bcmdhd_txcap.blob_4390_b1") == 0,
++	    "the limits, without a directory");
++	CHECK(bcm4390_file("brcm/brcmfmac4390a0-pcie.bin") == -1, "another revision's gets nothing");
++	CHECK(bcm4390_file("brcm/brcmfmac4383a3-pcie.bin") == -1, "another chip's gets nothing");
++	CHECK(bcm4390_file("brcm/brcmfmac4390b1-pcie.google,lga-mustang.bin") == -1, "a board's own name gets nothing");
++	CHECK(bcm4390_file("brcm/brcmfmac4390b1-pcie.sig") == -1 && bcm4390_file("brcm/brcmfmac4390b1-pcie.binx") == -1 &&
++	    bcm4390_file("brcm/brcmfmac4390b1-pcie.") == -1 && bcm4390_file("") == -1 && bcm4390_file("brcm/") == -1, "nor any other");
++
++	/* sizes seen in the CP4A.261205.008.B3 vendor image are taken; too short or too long is not */
++	CHECK(bcm4390_file_size_ok(0, 2525684) && bcm4390_file_size_ok(1, 22335) && bcm4390_file_size_ok(2, 27996) &&
++	    bcm4390_file_size_ok(3, 2883), "the sizes there are");
++	CHECK(!bcm4390_file_size_ok(0, 4096) && !bcm4390_file_size_ok(0, 5u << 20) && !bcm4390_file_size_ok(1, 0) &&
++	    !bcm4390_file_size_ok(-1, 22335) && !bcm4390_file_size_ok(4, 22335), "those that cannot be");
++	CHECK(bcm4390_files[0].needed && bcm4390_files[1].needed && bcm4390_files[2].needed && !bcm4390_files[3].needed,
++	    "which the chip is not started without");
++
++	printf("bcm4390-test: %d checks, %d failed\n", checks, failed);
++	return failed != 0;
++}
 diff --git a/tools/lga-aoc-test.sh b/tools/lga-aoc-test.sh
 index 97d0aa9..194dfc1 100755
 --- a/tools/lga-aoc-test.sh
@@ -1173,6 +1590,19 @@ index 97d0aa9..194dfc1 100755
  mistake $K '{ 0x1009, 1 },' '{ 0x1009, 0 },' 'the voltage as the 10 Pro was told'
  mistake $K '{ 0x1012, 0x10 },' '{ 0x1012, 0 },' 'no chip revision'
  mistake $K '{ 0x1015, 1 },' '{ 0x1015, 0 },' "not what Android's daemon sets"
+diff --git a/tools/lga-bt-test.sh b/tools/lga-bt-test.sh
+index cf5466e..786460e 100755
+--- a/tools/lga-bt-test.sh
++++ b/tools/lga-bt-test.sh
+@@ -67,7 +67,7 @@ mistake $P 'hci[i] = written[5 - i];' 'hci[i] = written[i];' 'the address the wr
+ mistake $D 'if (!lga_board_is_phone()) {' 'if (0) {' "QEMU taken for the phone"
+ mistake $D '.say_no_address = true' '.say_no_address = false' 'the address in the log'
+ mistake $D '.address_required = true' '.address_required = false' "a chip used with another address"
+-mistake $D '.chip = "BCM4383"' '.chip = NULL' "another chip's patch sent"
++mistake $D 'port.link.chip = mustang ? "BCM4390" : "BCM4383";' 'port.link.chip = NULL;' "another chip's patch sent"
+ mistake $D '.whole_layer = true' '.whole_layer = false' "iOS's Bluetooth given Broadcom's answers"
+ mistake $D '|| allowed != 1) {' '|| allowed == 7) {
+ 		return true;' 'the power line set without leave'
 diff --git a/tools/lga-cam-test.sh b/tools/lga-cam-test.sh
 index 82f4bfc..79297ab 100755
 --- a/tools/lga-cam-test.sh
@@ -1250,6 +1680,30 @@ index 722ea8c..f93811e 100644
  
  typedef int wait_result_t, kern_return_t;
  typedef void *thread_call_t, *thread_call_param_t, *event_t;
+diff --git a/tools/lga_bt_kernel.h b/tools/lga_bt_kernel.h
+index 4da5789..ca3070c 100644
+--- a/tools/lga_bt_kernel.h
++++ b/tools/lga_bt_kernel.h
+@@ -67,6 +67,7 @@ vm_offset_t ml_io_map(uint64_t pa, uint64_t size);
+ uint32_t ml_io_read32(uintptr_t va);
+ void ml_io_write32(uintptr_t va, uint32_t v);
+ bool lga_board_is_phone(void);
++bool lga_board_is_mustang(void);
+ bool hakios_sta_present(void);
+ 
+ #endif /* LGA_BT_KERNEL_H */
+diff --git a/tools/lga_bt_test.c b/tools/lga_bt_test.c
+index fb1c7fb..7e23366 100644
+--- a/tools/lga_bt_test.c
++++ b/tools/lga_bt_test.c
+@@ -223,6 +223,7 @@ ml_io_write32(uintptr_t va, uint32_t v)
+ 	}
+ }
+ bool lga_board_is_phone(void) { return P.is_phone; }
++bool lga_board_is_mustang(void) { return false; }
+ bool hakios_sta_present(void) { return now_us >= P.wifi_after * 1e6; }
+ 
+ /* ---- the CPM and the pads ---- */
 diff --git a/tools/lga_cam_test.c b/tools/lga_cam_test.c
 index cfa0414..e77d534 100644
 --- a/tools/lga_cam_test.c
