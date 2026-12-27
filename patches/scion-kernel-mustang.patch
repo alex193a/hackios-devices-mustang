@@ -1,0 +1,208 @@
+diff --git a/drivers/soc/lga/board/hakios.lga_board.h b/drivers/soc/lga/board/hakios.lga_board.h
+index 1fc4ff0..13e39d4 100644
+--- a/drivers/soc/lga/board/hakios.lga_board.h
++++ b/drivers/soc/lga/board/hakios.lga_board.h
+@@ -14,16 +14,32 @@
+ #include <pexpert/device_tree.h>
+ 
+ static inline bool
+-lga_board_is_phone(void)
++lga_board_is_a_phone(void)
+ {
+-	static const char phone[] = "frankel";
++	/* the loader names the phone it started on in /arm-io's device_type: platforms/frankel.c, platforms/mustang.c */
++	static const char phones[] = "frankel\0mustang";
+ 	DTEntry node;
+ 	void const *prop;
+ 	unsigned int size;
+ 
+-	return SecureDTLookupEntry(NULL, "/arm-io", &node) == kSuccess &&
+-	       SecureDTGetProperty(node, "device_type", &prop, &size) == kSuccess &&
+-	       size >= sizeof(phone) && memcmp(prop, phone, sizeof(phone)) == 0;
++	if (SecureDTLookupEntry(NULL, "/arm-io", &node) != kSuccess ||
++	    SecureDTGetProperty(node, "device_type", &prop, &size) != kSuccess) {
++		return false;
++	}
++	for (unsigned at = 0; at < sizeof(phones); at += (unsigned)strlen(phones + at) + 1) {
++		const char *p = phones + at;
++		unsigned int n = (unsigned)strlen(p) + 1;
++		if (size >= n && memcmp(prop, p, n) == 0) {
++			return true;
++		}
++	}
++	return false;
++}
++
++static inline bool
++lga_board_is_phone(void)
++{
++	return lga_board_is_a_phone();
+ }
+ 
+ #endif /* HAKIOS_LGA_BOARD_H */
+diff --git a/mkxnuimg.py b/mkxnuimg.py
+index ac4fe5c..d22e3cd 100755
+--- a/mkxnuimg.py
++++ b/mkxnuimg.py
+@@ -19,9 +19,9 @@ or, when there is none, from devices/<device>/prebuilt/.
+ usage: mkxnuimg.py [-p payload.bin] [-o out.img]
+ 
+ The device and what it takes are set in the environment:
+-  UEFI_TARGET   Mu-Silicium device name: redwood (default) or starlte; or frankel    UEFI_FD, DTB   files to use instead
++  UEFI_TARGET   Mu-Silicium device name: redwood (default) or starlte; or frankel/mustang    UEFI_FD, DTB   files to use instead
+   FD_BASE, FD_SIZE, PAYLOAD_BASE    addresses from its UEFI port's memory map (defaults: the device's, in DEVICES below)
+-  frankel: SHIM, BOOT_CMDLINE (scion.fb=... and the like, for the shim), MKBOOTIMG, AVBTOOL, AVB_KEY,
++  frankel/mustang: SHIM, BOOT_CMDLINE (scion.fb=... and the like, for the shim), MKBOOTIMG, AVBTOOL, AVB_KEY,
+            AVB_PARTITION_SIZE, OS_VERSION, OS_PATCH_LEVEL; --kernel-only writes the arm64 Image alone (QEMU's -kernel)
+ """
+ import argparse, gzip, os, struct, subprocess, sys
+@@ -42,6 +42,8 @@ DEVICES = {
+     'dreamlte': dict(fd_base=0xC9000000, gzip=False, append_dtb=False, dtb_arg=False, header_size=True),
+     # (no UEFI: the shim is the SoC repository's, socs/lga, and starts the loader itself)
+     'frankel': dict(fd_base=0, shim=os.path.join('socs', 'lga', 'shim', 'shim.bin')),
++    # the Pixel 10 Pro XL (mustang): the same Tensor G5 shim and payload layout
++    'mustang': dict(fd_base=0, shim=os.path.join('socs', 'lga', 'shim', 'shim.bin')),
+ }
+ TARGET = os.environ.get('UEFI_TARGET') or 'redwood'
+ if TARGET not in DEVICES:
+diff --git a/xnuloader/devicetree.c b/xnuloader/devicetree.c
+index 4804a40..694b608 100644
+--- a/xnuloader/devicetree.c
++++ b/xnuloader/devicetree.c
+@@ -115,8 +115,14 @@ dt_identity(struct dt_writer *w, const struct identity_prop *props, uint32_t cou
+ 		if (adt_layer_s9 && props == identity_root && str_eq(props[i].name, "compatible")) {
+ 			/* the identity's names, then the board's: SweetPlatformExpert matches "google,lga" (KernelConfigTables.cpp, FRANKEL) */
+ 			static char compat[160];
+-			static const char board[] = "google,lga-frankel\0google,lga";
+-			uint32_t n = props[i].length, b = (uint32_t)sizeof(board);
++			static const char board_frankel[] = "google,lga-frankel\0google,lga";
++			static const char board_mustang[] = "google,lga-mustang\0google,lga";
++			const char *board = board_frankel;
++			uint32_t n = props[i].length, b = (uint32_t)sizeof(board_frankel);
++			if (PLAT != NULL && str_eq(PLAT->name, "mustang")) {
++				board = board_mustang;
++				b = (uint32_t)sizeof(board_mustang);
++			}
+ 			if (n + b <= sizeof(compat)) {
+ 				memcpy(compat, data + props[i].offset, n);
+ 				memcpy(compat + n, board, b);
+diff --git a/xnuloader/loader.c b/xnuloader/loader.c
+index c6ba6e6..3b59480 100644
+--- a/xnuloader/loader.c
++++ b/xnuloader/loader.c
+@@ -303,8 +303,12 @@ clean_dcache(uint64_t start, uint64_t end)
+ }
+ 
+ #include "log.c"
+-#include "devicetree.c"
+ #include "platform.h"
++
++/* the device found below; declared here because devicetree.c's identity reads its name (mustang's board compatible) */
++static const struct platform *PLAT;
++
++#include "devicetree.c"
+ #include "platforms/qemu_virt.c"
+ #include "platforms/redwood.c"
+ #include "platforms/starlte.c"
+@@ -313,6 +317,7 @@ clean_dcache(uint64_t start, uint64_t end)
+ #include "platforms/crownlte.c"
+ #include "platforms/dreamlte.c"
+ #include "platforms/frankel.c"
++#include "platforms/mustang.c"
+ #include "platforms/qemu_lga.c"
+ 
+ /*
+@@ -325,6 +330,7 @@ static const struct platform *const platforms[] = {
+ 	&platform_beyondx,
+ 	&platform_starlte,
+ 	&platform_frankel,
++	&platform_mustang,
+ 	&platform_qemu_lga,
+ };
+ 
+@@ -398,7 +404,6 @@ static struct platform platform_qemu_virt_gicv2;
+  * (Samsung's sec_reboot.c, sec_reboot(); the offsets in include/linux/sec_ext.h): INFORM2 (+0x808) 0x12345678, a
+  * restart and not a power-off; INFORM3 (+0x80C) 0x12345674, recovery. recovery=0 on the command line: back into BOOT.
+  */
+-static const struct platform *PLAT;      /* (the device found, below) */
+ static int reset_to_recovery = 1;
+ 
+ static void
+diff --git a/xnuloader/platforms/mustang.c b/xnuloader/platforms/mustang.c
+new file mode 100644
+index 0000000..f36ec31
+--- /dev/null
++++ b/xnuloader/platforms/mustang.c
+@@ -0,0 +1,72 @@
++static const struct platform platform_mustang = {
++	/*
++	 * Google Pixel 10 Pro XL (mustang), Tensor G5 ("laguna", lga), bare metal. There is no UEFI for this phone:
++	 * Google's boot loader (ABL, the "deepspace" family) starts the SoC's boot shim (socs/lga/shim), which offers
++	 * the few UEFI services this loader uses over the boot loader's device tree, and stays at EL2 to pass PSCI on
++	 * to EL3. Its framebuffer has no fixed address either (the boot loader's own), so the phone is told apart by
++	 * the root "compatible" of that device tree.
++	 * Every value is from the Pixel 10 Pro XL's own /sys/firmware/fdt pulled from Android on 2026-12-27 (build
++	 * CP4A.261205.008.B3, boot loader deepspace-17.4-16433848, slot _b), cross-checked against Google's factory
++	 * image mustang-cp3a.261005.005 (the LGA B0 base tree with the mustang MP overlay merged, dtbo entry 30,
++	 * board id 0x70506) and mainline Linux's arch/arm64/boot/dts/google/lga.dtsi; devices/mustang/README.md and
++	 * docs/stock-device-tree-facts.md have each one's source.
++	 */
++	.name = "mustang", .compatible = "google,lga-mustang",
++	/* the SoC's registers from the GIC (0x05880000) to the UFS host (0x3C400000) and the PWM (0x3BD90000) */
++	.io_base = 0x04000000, .io_size = 0x3C000000,
++	/* a GICv3 ("arm,gic-v3"): distributor 0x05880000, redistributors 0x05900000 + 2 MB, GICv4 frames of 256 KB */
++	.gic_dist = 0x05880000, .gic_redist = 0x05900000, .gic_redist_size = 0x200000,
++	/* the console UART (0x0DB62000) is a DesignWare 16550, not a PL011, and reaches the USB-C port only after `fastboot oem uart enable` */
++	.uart = 0,
++	/* ... which a kernel of the S9's layer (adt_layer=s9) is given as its console: "snps,dw-apb-uart", reg-shift 2 */
++	.dw_uart = 0x0DB62000,
++	/* PSCI by HVC: to the shim at EL2, which makes the SMC and starts a core at EL1 where the firmware would start it at EL2 */
++	.psci_hvc = 1,
++	/*
++	 * Each core in an affinity field of its own (MPIDR 0x000-0x700, Aff1 = the core): 0-1 Cortex-A520, 2-6 Cortex-A725,
++	 * 7 Cortex-X4. All ARMv9.2: any one of them may be the boot core.
++	 */
++	.cores = 8, .core_shift = 8,
++	.small_cores = 0x03,
++	/*
++	 * Linux's ramoops (reserved-memory ramoops@95200000, 4 MB: 2 MB console, then 2 MB pmsg), its pmsg zone, which the
++	 * boot loader leaves alone across a warm restart (the region is reserved "for access by the ABL following a
++	 * crash-reset"): Android reads it back as /sys/fs/pstore/pmsg-ramoops-0.
++	 */
++	.ram_log = 0x95400000, .ram_log_size = 0x10000,
++	/*
++	 * ... and its console zone (the first 2 MB), where the boot shim leaves its lines (socs/lga/shim ring_flush) and a
++	 * kernel of the S9's layer its whole console after them (the ADT's "sweet-ramlog"): /sys/fs/pstore/console-ramoops-0.
++	 * Kept out of UEFI's and XNU's memory whatever the boot loader's memory map says of a region that is reserved but mapped.
++	 */
++	.ram_console = 0x95200000, .ram_console_size = 0x200000,
++	/*
++	 * RAM that belongs to somebody else on this phone for as long as it is on: the live tree's reserved-memory nodes with
++	 * an address in DRAM, neighbours put together. The boot shim reads the same nodes out of the tree the boot loader
++	 * hands over and offers none of them; this is the second lock on the same door, for a tree that says less. XNU's
++	 * window is in the high bank (0x880000000 and up), far from all of it. The last entry also holds the three regions
++	 * ABL itself adds to the tree it hands a kernel (2026-12-27): pkvm_guest_firmware 0x8af00000 + 0xb0000,
++	 * sec_dram 0xf7000000 + 0x8e00000 and bl31_dram 0xffe00000 + 0x127000.
++	 */
++	.keep_out = {
++		{ 0x8af00000, 0x00900000, "Android's protected VM firmware and the CPUs' counters, traces, the secure monitor's log" },
++		{ 0x8cdf4000, 0x0040c000, "the power controller's traces" },
++		{ 0x8d200000, 0x03000000, "the always-on core" },
++		{ 0x90200000, 0x00600000, "Android's kernel log, crash notes and crash data" },
++		{ 0x91200000, 0x00400000, "Android's crash data" },
++		{ 0x951f8000, 0x00508000, "ramoops (the logs Android's pstore shows), the boot loader's log" },
++		{ 0x97000000, 0x00400000, "the USB host's buffers" },
++		{ 0x9fc00000, 0x065b4000, "firmware of the TPU, the video codec and the DSP; the security processor's memory" },
++		{ 0xb9f00000, 0x02100000, "the GPU's firmware" },
++		{ 0xbe000000, 0x01000000, "the boot loader" },
++		{ 0xc0000000, 0x09b00000, "face unlock's buffers" },
++		{ 0xe8000000, 0x02000000, "the modem" },
++		{ 0xea400000, 0x00c00000, "the modem's shared memory" },
++		{ 0xf6200000, 0x00001000, "the modem's doorbell" },
++		{ 0xf6fce000, 0x08f59000, "the security chip's memory, the secure DRAM and BL31's" },
++	},
++	/* CNTFRQ_EL0: set by the firmware (no clock-frequency in the timer's node) */
++	.timer_hz = 0,
++	/* the framebuffer is the boot loader's, wherever it is: not a way to tell this phone apart */
++	.fb_base = 0,
++};

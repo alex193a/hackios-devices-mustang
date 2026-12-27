@@ -1,0 +1,14 @@
+diff --git a/shim/chooser/board.c b/shim/chooser/board.c
+index 0311f25..35b30d9 100644
+--- a/shim/chooser/board.c
++++ b/shim/chooser/board.c
+@@ -18,6 +18,9 @@
+ static const struct board boards[] = {
+ 	{ "google,lga-blazer",  0x05280000ULL, 0x1000, 0x10, 52, 51, 1 },
+ 	{ "google,lga-frankel", 0x05280000ULL, 0x1000, 0x10, 52, 51, 1 },
++	/* mustang (Pixel 10 Pro XL): the same pads, from the phone's own live device tree (2026-12-27, gpio-keys on
++	 * cpm_pinctrl@5280000: button-voldn pad 0x33, button-volup 0x34, button-power 0x30, active low) */
++	{ "google,lga-mustang", 0x05280000ULL, 0x1000, 0x10, 52, 51, 1 },
+ };
+ 
+ static int

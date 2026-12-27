@@ -1,130 +1,103 @@
-# Device: Google Pixel 10 Pro XL (mustang)
+<!-- SPDX-License-Identifier: MIT-0 -->
+# Google Pixel 10 Pro XL (mustang, Tensor G5): HakiOS on the bare metal
 
-A HakiOS device repository for the **Google Pixel 10 Pro XL** (`mustang`, "MUSTANG MP based on LGA"), running the
-**iOS 27.2 (24B119) user space of the iPhone 11** (iPhone12,1, `n104ap`, arm64e) on XNU. Ported from the Pixel 9a port
-([3kierz/hackios-devices-tegu](https://github.com/3kierz/hackios-devices-tegu)), itself from the Pixel 8 port
-([3kierz/hackios-devices-shiba](https://github.com/3kierz/hackios-devices-shiba)) and the Pixel 8a port by Martin Valba
-([Martinvlba/hakios-devices-akita](https://github.com/Martinvlba/hakios-devices-akita)).
+HakiOS (Scion's XNU kernel) on the Pixel 10 Pro XL itself: Google's boot loader starts the Tensor G5's boot
+shim (`socs/lga/shim`), the shim starts `xnuloader`, the loader starts XNU. This is a **Scion device repository**
+for `devices/mustang`: it was moved from the earlier U-Boot route to Scion's base (`Scion-Project/scion-kernel` +
+`scion-soc-lga`'s lga layer and shim) on 2026-12-27, reusing the SoC's drivers that already exist there.
 
-> **Status: not yet booted on a Pixel 10 Pro XL.** The phone was read in Android on 2026-12-27 (build
-> **CP4A.261205.008.B3**, bootloader **deepspace-17.4-16433848**, slot `_b`, Android 17; `pull-boot-info.sh`): its own
-> `/sys/firmware/fdt`, LUN 0's GPT and `/proc/iomem` are the authority for every number below, with Google's **factory
-> image for mustang, build CP3A.261005.005** (pulled over HTTP ranges from dl.google.com and unpacked on the computer:
-> the bootloader's image, the base device trees and the mustang MP overlay), its **December OTA CP4A.261205.008.B3**
-> (the payload's partitions), **mainline Linux's lga.dtsi** (merged for 7.4) and the Scion project's Pixel 10 bring-up
-> notes ([Scion-Project/scion-soc-lga](https://github.com/Scion-Project/scion-soc-lga), MIT, read for facts) agreeing
-> with it. **The bootloader is locked** (`ro.boot.flash.locked=1`, verified boot green): `fastboot boot` is refused
-> until it is unlocked, and unlocking erases the phone. See [STATUS.md](STATUS.md) and [device.conf](device.conf).
+**State: written and checked, never run on a phone.** `device.conf` is the record: nothing is `works`. The phone
+was read in Android, read-only, on 2026-12-27 (build CP4A.261205.008.B3, bootloader deepspace-17.4-16433848,
+slot `_b`, Android 17): its own `/sys/firmware/fdt`, LUN 0's GPT and `/proc/iomem` are in `boot-info/` (kept out
+of git: they carry the phone's identifiers).
 
-| What | Value |
+**The boot loader is locked** (`ro.boot.flash.locked=1`, verified boot green): `fastboot boot` is refused until
+`fastboot flashing unlock`, and unlocking **erases the phone**. Nothing in this repository talks to a phone unless
+a tool is run by hand (`pull-boot-info.sh`, `pull-firmware.sh`); `mkimage.sh` makes a file.
+
+## Before anything: the phone's data
+
+> Testing this needs an **unlocked boot loader, and unlocking a Pixel wipes it**. `fastboot flashing unlock`
+> erases all user data. Use a second phone, or back up first and decide on the wipe deliberately (`tools/backup.py`
+> copies off the phone what Android lets a rooted shell read; nothing here unlocks, flashes or wipes).
+> Re-locking later wipes it again. OEM unlocking must be allowed first (Settings, Developer options).
+
+## How it starts
+
+```
+fastboot boot xnu-mustang.img  ->  ABL (Google's)  ->  shim (socs/lga/shim)  ->  xnuloader ("mustang")  ->  XNU (EL1)
+                                    boot image v4,      EL2 kept for PSCI;         found by the device       GICv3/v4, the timer,
+                                    AVB footer          UEFI services at EL1       tree's compatible        ABL's framebuffer, root in RAM
+```
+
+The SoC layer and its shim are [Scion-Project/scion-soc-lga](https://github.com/Scion-Project/scion-soc-lga),
+cloned into `socs/lga/` by `tools/hakios-device.py sync lga`. The reference device repository is
+[Scion-Project/scion-frankel](https://github.com/Scion-Project/scion-frankel) (Pixel 10); this repository is the
+same shape with this phone's differences.
+
+## Files
+
+| File | What |
 |---|---|
-| Board (the tree's `model`) | MUSTANG MP based on LGA |
-| SoC | Google Tensor G5 (laguna, `google,lga`): Google's own silicon, the first Tensor not of the Exynos lineage; 2 x Cortex-A520, 5 x Cortex-A725, 1 x Cortex-X4; Imagination PowerVR DXT-48-1536 |
-| Compatible | `google,mustang`, `google,lga-mustang`, `google,lga` (the MP overlay, dtbo entry 30, board id 0x70506) |
-| RAM | 16 GiB: 8 x 2 GiB from 0x80000000 to 0xbffffffff (the phone's live tree: /memory@80000000 ... /memory@b80000000) |
-| Storage | UFS on Google's own host (google,ufshc 0x3c400000, behind an SMMUv3), the boot device; LUN 0 (sda) is 62,387,200 blocks of 4096 (238 GiB, 499,097,600 sectors of 512) in **35 partitions** (GPT at LBA 2, usable 6..62,387,194); **userdata** is sda35, LBA 4,597,990..62,387,194 (57,789,205 blocks, 220.4 GiB), with **userdata_exp.ai** (sda34, 8 GiB) just before it |
-| Panel | google-mtea, **1344 x 2992 at 60 Hz** (`/chosen/display/panel@0` on the phone: mode `1344x2992@60:60`, brightness 4637, detection_state ok), command mode, behind a VeriSilicon DC9x00 (0xee00000) -- no splash or framebuffer address anywhere in any tree |
-| iOS | 27.2 (24B119) for iPhone12,1 (n104ap, A13, arm64e): `fetch-ipsw.sh` |
-| Base kernel | [Martinvlba/hakios-xnu-kernel](https://github.com/Martinvlba/hakios-xnu-kernel), branch `akita-port` (iOS 27) |
+| `device.conf` | the phone, and how far each part works (`status` lines) |
+| `configs/mustang_defconfig` | `#include common_defconfig`, `lga.config`, `mustang.config`: `make mustang_defconfig` |
+| `configs/mustang.config` | this phone's own: drivers in or out, arguments, `CONFIG_DEVICE="mustang"` |
+| `configs/mustang_ufs.config`, `mustang_ufs_defconfig` | the same with the kernel's own UFS driver for Google's host, **read only**, and what reads firmware from `/vendor`: `make mustang_ufs_defconfig` |
+| `configs/boot_safe.config`, `boot_daily.config` | the two boot profiles: arguments only (`mkimage.sh -p safe`, or `make mustang_safe_defconfig`) |
+| `mkimage.sh` | the boot image for one run (`-I` iOS 27, `-p` a boot profile, `-R` where iOS's root is, `-U STEP` the UFS route, `-C` eight cores, ...) |
+| `audit-image.py` | refuses an image with a write path to storage, or more than two cores without `lga_thermal=2`; `--ufs-ro` checks the read-only UFS route |
+| `run.sh` | sends one image with `fastboot boot`, waits for Android, reads the run's console out of pstore (or a bug report) |
+| `first-images.sh`, `FIRST-TEST.md`, `SECOND-TEST.md` | the first evenings' images and what each asks |
+| `pull-boot-info.sh` | pulls the phone's own FDT, GPT, `iomem`, props into `boot-info/` (read only) |
+| `pull-firmware.sh` | pulls `/vendor/firmware` off the phone into `fw-*/` (never committed) |
+| `fetch-ipsw.sh`, `sysimage/ios27.2-n104ap.patch` | downloads the iPhone 11's iOS 27.2 (24B119) IPSW and teaches the kernel tree's `sysimage/unpack.sh` that build |
+| `docs/drivers.md` | every lga driver: the setting that builds it, the arguments of its first look and of daily use |
+| `docs/stock-device-tree-facts.md` | the Pixel 10 Pro XL's own hardware facts, from its live device tree |
+| `STATUS.md` | the phone's facts, what was read and where it came from (2026-12-27) |
+| `tools/` | the backup, carve and iOS tools of the earlier port; still useful for the phone's storage facts (`tests/install-tools-test.py` passes on the real GPT) |
+| `patches/scion-kernel-mustang.patch` | the kernel-side mustang support (loader platform `mustang`, `mkxnuimg` target, board check), applied to scion-kernel |
+| `patches/scion-soc-lga-mustang.patch` | the shim chooser's row for mustang's key pads, applied to socs/lga |
 
-## Pixel 10 Pro XL vs Pixel 9a: what was changed
+## The hardware
 
-Not a board change this time, a **SoC change to Google's own silicon**: the Pixel 9a's port could lean on zuma's
-drivers at zuma's addresses (zumapro kept them all); laguna keeps **nothing** -- no compatible, no address, no
-power manager. `soc/lga.addrs`, read from this phone's own tree, against the tegu port's `zumapro.addrs` (in the Pixel 9a's repository) is the whole story:
+The SoC's facts (cores, GICv3/v4, timer, UART, watchdogs, DC9x00, UFS, CPM, PMIC) are in the SoC repository's
+table (`socs/lga/README.md`). This phone's own:
 
-| Part | Pixel 9a (tegu, zumapro) | Pixel 10 Pro XL (mustang, laguna) | In this port |
-|---|---|---|---|
-| CPU | 8 cores (4 x A520, 3 x A720, X4) | **8 cores (2 x A520, 5 x A725, X4)**, MPIDR Aff1 | `CONFIG_CPUS=8`; xnuloader/lga.patch: `small_cores` 0x03 (0x0f on tegu) |
-| GIC | 0x10400000 / redistributors 0x10440000 | **0x05880000 / 0x05900000**, GICv4 frames of 256 KB | platform mustang (xnuloader/lga.patch) |
-| Watchdogs | Samsung's, 0x10060000/0x10070000 (WTCON +0) | **Google's own, 0x200c4000/0x200c5000** (id +0x00, control +0x08, key 0x00C0FFEE at +0x10) | `u-boot/.../hakios_lga.c`: both stopped, **none fed** (a hung run ends with the power button) |
-| Power manager | ACPM (mailbox 0x15110000, SRAM 0x15700000) | **the CPM, by MBA mailbox 0x5260000/0x5261000** | no PMIC access anywhere yet (no touch power-up in U-Boot) |
-| Display | DECON0 0x19470000, splash at 0xfac00000 | **VeriSilicon DC9x00 0xee00000; no splash address anywhere** | the framebuffer read out of the bootloader's layer at runtime (`hakios_lga.c`), a placeholder in `lga-mustang.dts` |
-| Touch | Synaptics S3908, HSI0 USI2 SPI, power via ACPM LDOs | **Synaptics TCM, lsion SPI 20 (spi@db31000)**, reset a DA9188 GPIO | the kernel driver waits (bus and pins to move); nothing powers it in U-Boot |
-| USB | DWC3 0x11210000, eUSB2 0x11110000 | **DWC3 0xc400000**, Google's PHY 0xc410000, TI TUSB2E11 on I2C | kernel driver left out until moved |
-| Storage | UFS 0x13200000, zuma's CAL brought it up | **google,ufshc 0x3c400000** (HCI + vendor top + PHY SRAM, behind an SMMU) | read-only look (`lga ufs`); **no bring-up: iOS cannot run from the flash yet** |
-| GPU | Mali-G715 at 0x1F000000 | **PowerVR DXT-48-1536** (rgx 0x34f00000), firmware via Trusty | no driver (another family altogether) |
-| Modem | Exynos 5300 on PCIe | **Exynos 5400 (s5400)** on pcie@c500000 | off; behind the missing PCIe host driver |
-| PMIC / battery | S2MPG14/15 via ACPM; MAX77779 on I2C | **DA9188/DA9189 via the CPM; MAX77779 on SPMI** | no reader |
-| Timer | 24.576 MHz (in the tree) | **no clock-frequency in any tree**; CNTFRQ_EL0 the firmware's (38.4 MHz inferred) | U-Boot's DTS says 38400000; the loader's `CNTFRQ=` line settles it |
-| pstore | ramoops 0xfd3ff000, bootloader log 0xfd800000 | **ramoops 0x95200000** (console 2 MiB + pmsg 2 MiB), bootloader log 0x95600000 | `hakios_lga.c`, `hakios-mustang.env` |
+| What | Value | Source |
+|---|---|---|
+| Codename | `mustang` = Pixel 10 Pro XL; compatible `"google,lga-mustang", "google,lga"` | the phone's live `/sys/firmware/fdt`; mainline `lga-mustang.dts` |
+| RAM | 16 GiB in eight 2 GiB banks (0x80000000, 0x880000000 ... 0xb80000000), filled in by ABL | live FDT |
+| Panel | `google,mtea`, **1344 x 2992**, command mode, 60 Hz (brightness 4637, panel_rev 0x05010000, panel_id 0x40a1a00a) | live `/chosen/display/panel@0` |
+| Touch | a Synaptics TCM on lsion SPI 20 (`spi@db31000`, `synaptics,tcm-spi`), reset on DA9188 GPIO, supplies behind CPM | live FDT (stock tree) |
+| Keys | power 0x30, volume down 0x33, volume up 0x34 on `cpm_pinctrl@5280000` (active low) | live FDT `gpio_keys` |
+| Watchdogs | `google,wdt` 0x200c4000 / 0x200c5000 (stopped by the shim) | live FDT |
+| Storage | `google,ufshc` 0x3c400000; LUN 0: 62,387,200 x 4096 blocks, 35 partitions at LBA 2, usable 6..62,387,194; **userdata** sda35 LBA 4,597,990..62,387,194 (220.4 GiB), **userdata_exp.ai** sda34 (8 GiB) before it | `pull-boot-info.sh` (2026-12-27) |
+| Reserved memory | all DRAM carve-outs of the live tree + ABL's `pkvm_guest_firmware` (0x8af00000), `sec_dram` (0xf7000000) and `bl31_dram` (0xffe00000) | live FDT; `xnuloader/platforms/mustang.c` |
 
-The one thing the two phones share exactly is the boot image: header version 4, the kernel in LZ4, boot_b 64 MiB,
-an AVB footer needed even unlocked, no ramdisk in boot -- `u-boot/boot-image` is tegu's in substance.
+**This phone differs from the Pixel 10 (frankel)** where the lga drivers were written for frankel's tree:
+the panel (`google-mtea`, 1344 x 2992) instead of flea/fleb (1080 x 2424), and the touch controller (Synaptics
+TCM) instead of FocalTech FT3683U. The SoC's own blocks (display controller DC9x00, UFS host, USB, CPM,
+watchdogs, keys) are the same. The loader's platform is `mustang` (from this phone's own FDT).
 
-## Before the first boot
+## Applying the kernel-side patches
 
-1. **The bootloader unlocked** -- today the phone says `ro.boot.flash.locked=1` (verified boot green), so
-   `fastboot boot` is refused. `fastboot flashing unlock` erases the phone: a second phone, or a deliberate wipe.
-   `fastboot getvar unlocked` is what counts.
-2. **This phone's own facts** -- already pulled on 2026-12-27 into `boot-info/` (kept out of git: they carry the
-   phone's identifiers), and `tools/mustang_install.py`'s constants come from them:
-   ```sh
-   devices/mustang/pull-boot-info.sh     # boot-info/: fdt.dtb, gpt-sda-head/-tail.bin, boot heads, props, iomem
-   cp devices/mustang/boot-info/fdt.dtb devices/mustang/prebuilt/device-tree.dtb
-   devices/mustang/soc/lga-addrs.py devices/mustang/boot-info/fdt.dtb   # what soc/lga.addrs was generated from
-   python3 devices/mustang/tests/install-tools-test.py devices/mustang/boot-info/gpt-sda-head.bin
-   ```
-   (`tests/install-tools-test.py` holds the storage constants against LUN 0's real table: all pass, 2026-12-27.)
-3. **Firmware** (never committed): `devices/mustang/pull-firmware.sh` -- its list is the tree's guess, to be
-   corrected against the phone (rgx.fw.signed, synaptics.img, aoc.bin, the bcmdhd files).
-
-## First boot
-
-The kernel tree: `Martinvlba/hakios-xnu-kernel` at `akita-port`, with this repository as `devices/mustang`, and
-`uefi/` at oosexgang/hakios-uefi's main with the commit of its pull request 2 on top (`hakios load` finds the
-container behind U-Boot, as a boot image of header version 4 needs): `git -C uefi am
-devices/mustang/u-boot/hakios-uefi-load-behind-kernel.patch`. The kernel tree's README has the toolchain notes.
+The two patches are for scion-kernel at its current `main` (2026-12-27) and its lga SoC repository:
 
 ```sh
-git clone -b akita-port https://github.com/Martinvlba/hakios-xnu-kernel && cd hakios-xnu-kernel
-git clone https://github.com/alex193a/hackios-devices-mustang devices/mustang
-git clone https://github.com/oosexgang/hakios-uefi uefi && git -C uefi am ../devices/mustang/u-boot/hakios-uefi-load-behind-kernel.patch
-make kernel                                             # or: make DEVICE=mustang mustang_defconfig first
-FIRST_ARGS="cpus=1" devices/mustang/mk-first-boot.sh    # build/mustang/hakios-mustang.img
-adb reboot bootloader
-fastboot boot build/mustang/hakios-mustang.img
+git -C scion-kernel apply /path/to/hackios-devices-mustang/patches/scion-kernel-mustang.patch
+git -C socs/lga apply /path/to/hackios-devices-mustang/patches/scion-soc-lga-mustang.patch
+tools/hakios-device.py sync lga   # before applying the socs/lga patch, if not already there
+ln -s /path/to/hackios-devices-mustang scion-kernel/devices/mustang   # or copy it there
+tools/hakios-device.py check mustang
+make mustang_defconfig
+make kernel        # and: make loader; then devices/mustang/mkimage.sh -k hakios-kernel -r root ...
 ```
 
-`fastboot boot` runs the image from RAM only. Nothing is flashed, and a restart returns the phone to Android.
+(Until `mustang` is in `devices/manifest.conf`, keep the repository at `devices/mustang` as a copy or symlink.)
 
-**Where to read the run**: the screen may not move at all (the panel is a command-mode one and no splash address
-exists on this SoC) -- the one output this phone guarantees is **pstore**: every line, from U-Boot's banner on,
-into Android's ramoops console zone, read back in Android (root) with `devices/mustang/pull-log.sh`. If the screen
-does move, it is U-Boot drawing on the layer the bootloader left (read out of the DC9x00 before U-Boot relocates).
+## What is not done yet
 
-| Seen | Not seen: look at |
-|---|---|
-| the ramoops mark `===== HakiOS U-Boot on lga` in `console-ramoops-0` | nothing at all: the image (the AVB footer), then the ramoops address (0x95200000) |
-| `lga wdt: ... stopped`, `lga dpu: ...`, `lga ufs: ...` | the corresponding block in `hakios_lga.c` and `soc/lga.addrs` |
-| `== XNULOADER v3 ==`, `platform mustang` | `platform qemu-virt`: lga.patch is not in the loader (it is not optional) |
-| `CNTFRQ=38400000` | another number: `u-boot/files/.../lga-mustang.dts`'s timer node and the defconfig's `CONFIG_COUNTER_FREQUENCY` |
-| `jumping to ...`, the kernel's lines, `Hello from user space on Darwin!` | the log in pstore: `devices/mustang/pull-log.sh` in Android |
-
-Then one core at a time to eight (`cpus=8`), and the parts one at a time -- each of them a driver to write or move
-first (drivers/README.md): none is built into this kernel but Trusty's door, PSCI and Darwin's battery service.
-
-## iOS 27.2 from the iPhone 11
-
-```sh
-devices/mustang/fetch-ipsw.sh               # Apple's iPhone12,1_27.2_24B119_Restore.ipsw, SHA-256 checked; patches sysimage/unpack.sh
-sysimage/unpack.sh ~/ipsw/iPhone12,1_27.2_24B119_Restore.ipsw
-xnuloader/mkidentity.sh ~/ipsw/iPhone12,1_27.2_24B119_Restore.ipsw      # n104ap: launchd's hardware target
-```
-
-**iOS cannot run from this phone's flash yet**: laguna's UFS host has no driver here (zuma's CAL is not this
-controller's), so the flash-root route (tegu's phase 4) waits, and with it [INSTALL-PLAN.md](INSTALL-PLAN.md)'s
-destructive steps -- none of which is possible until the storage is read. The plan is kept, its facts half filled.
-
-## Configuration
-
-```
-configs/mustang_defconfig      #include common_defconfig / lga.config / mustang.config
-configs/mustang.config         CONFIG_DEVICE="mustang", every phone driver left out, and why, line by line
-soc/                           the lga layer: soc.conf, configs/lga.config, lga.addrs (from the phone's own tree), lga-addrs.py
-u-boot/                        HakiOS's U-Boot for the Pixel 10 Pro XL: lga-mustang.dts, hakios-mustang.env, hakios_lga.c, laguna.patch, boot-image
-xnuloader/lga.patch            the loader's platform mustang (laguna's GIC, cores, timer), applied by mk-first-boot.sh
-sysimage/ios27.2-n104ap.patch  sysimage/unpack.sh knows iOS 27.2 24B119 for the iPhone 11, applied by fetch-ipsw.sh
-```
-
-`tools/hakios-device.py check mustang` passes (2026-12-27).
+- the panel's facts for `google,mtea` are not yet in `drivers/display/panel/lga/hakios.gs_panels.h` (flea/fleb only);
+- a driver for the Synaptics TCM on SPI 20 is not written (the lga touch driver is FocalTech);
+- the Pixel 10 Pro XL's own camera/audio/sensor boards are not checked against the lga drivers;
+- nothing has run on a phone: the boot loader is locked, and unlocking wipes it.

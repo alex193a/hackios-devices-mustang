@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: MIT-0
+# HakiOS defconfig for the Google Pixel 10 Pro XL (mustang) with the system image read from its UFS (devices/mustang, mkimage.sh -U):
+# mustang_defconfig, Google's UFS host, read only, and Wi-Fi, which reads its firmware there (mustang_ufs.config).
+#include common_defconfig
+#include lga.config
+#include mustang.config
+#include mustang_ufs.config

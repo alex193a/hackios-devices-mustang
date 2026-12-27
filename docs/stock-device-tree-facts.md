@@ -1,0 +1,73 @@
+<!-- SPDX-License-Identifier: MIT-0 -->
+# The Pixel 10 Pro XL's (mustang's) own device tree: what its stock tree says
+
+Read from the phone's live `/sys/firmware/fdt` (Android 17, build CP4A.261205.008.B3, boot loader
+deepspace-17.4-16433848, slot `_b`, pulled 2026-12-27) and cross-checked against Google's factory image
+mustang-cp3a.261005.005 (base DTB LGA B0 with the mustang MP overlay merged, dtbo entry 30, board id 0x70506).
+The SoC's shared facts are in `socs/lga/README.md`; this file is what is true of this phone in particular.
+
+| | |
+|---|---|
+| Model | MUSTANG MP based on LGA |
+| Compatible | `google,lga-mustang`, `google,lga` |
+| RAM | 16 GiB: eight 2 GiB banks (`memory@80000000` ... `memory@b80000000`), filled by ABL |
+| Keys | `gpio_keys` on `cpm_pinctrl@5280000`: volume down pad 0x33, volume up 0x34, power 0x30, active low |
+| Panel | DSI0 (`gs-dsi0-connector`), `google,gs-mtea` (label `google-mtea`); live `/chosen/display/panel@0`: mode `1344x2992@60:60`, brightness 4637, panel_rev 0x05010000, panel_id 0x40a1a00a |
+| Touch | `touchscreen@0` on lsion SPI 20 (`spi@db31000`), `synaptics,tcm-spi`, avdd/vdd supplies, reset gpio (PMIC pad 0x11 indexed), irq gpio (aoc pad 0x41), firmware `synaptics.img`, SPI mode 0 |
+| Display controller | VeriSilicon DC9x00 at `sswrp_dpu` 0xee00000 (+0x200000), same as every lga |
+| GPU | `google,lga-gpu` / `img,gpu` 0x34800000 (Rogue registers 0x34f00000), firmware reserved at 0xb9f00000 |
+| Haptics | `cs40l27b@43` on lsioe I2C 10 (`cirrus,cs40l27b`, dev-name `cs40l26a`, f0 0x208000, redc 0x68000) |
+| GNSS | `gnss@0` on lsios SPI 6 (`samsung,gnss-spi`) |
+| Modem | `cpif` (`samsung,exynos-cp`, `mif,name = "s5400"`) on PCIe channel 0, `pcie@c500000`; shared memory `samsung,exynos-cp-shmem` |
+| Charger / gauge | MAX77779 on SPMI (`spmi@53f1000`, behind its i2cm bridge), read only |
+| Reserved memory | all fixed-address `reserved-memory` nodes of this tree (see `xnuloader/platforms/mustang.c` keep-out) + ABL's `pkvm_guest_firmware` 0x8af00000, `sec_dram` 0xf7000000, `bl31_dram` 0xffe00000 |
+
+## Keys
+
+`gpio_keys` on `cpm_pinctrl@5280000` (`google,lga-cpm-pinctrl`, pads of 0x1000): volume down 0x33, volume up
+0x34, power 0x30, active low -- the same three pads as the Pixel 10 (frankel), which is why the shim's chooser
+uses the same row values for mustang (`socs/lga/shim/chooser/board.c`).
+
+## Touch
+
+The Pixel 10 Pro XL's touch controller is a Synaptics TCM on lsion SPI 20 (`spi@db31000`), `synaptics,tcm-spi`,
+with its reset on a DA9188 GPIO, an interrupt on aoc pad 0x41, and avdd/vdd rails behind the CPM. That is
+**not** the Pixel 10's chip: a frankel has a FocalTech FT3683U on the same bus (`focaltech,ts`), for which the
+lga touch driver in scion-kernel (`hakios.lga_touch.c`) was written. The protocol the Synaptics uses
+(TouchComm v1) is the one the Pixel 9a's rewritten driver in `3kierz/hackios-devices-tegu` speaks; a driver
+for this phone is to be written (the bus, the pin controller and the supplies are lga's, already in
+scion-kernel).
+
+## Panel
+
+`google,gs-mtea` on DSI0, command mode, 1344 x 2992, 60 Hz in the live tree (the phone reports mode
+`1344x2992@60:60`, brightness 4637). The panel driver's tables in scion-kernel (`hakios.gs_panels.h`,
+`hakios.lga_panel.c`) hold only the Pixel 10's `flea` (1080 x 2424) and `fleb` so far; `mtea` is to be added
+(the 1344 x 2992 mode and its own timings, DSC, brightness range and rate commands are in Google's
+`panel-gs-bmea.c` of the Pixel 10 family kernel, which carries the MTEA facts beside BZEA).
+
+## Memory and storage
+
+Eight 2 GiB banks from 0x80000000; XNU's window is the high bank (0x880000000 and up). Every fixed reserved
+region of the live tree is in the loader's keep-out list (`xnuloader/platforms/mustang.c`, from the live
+`fdt.dtb`), including the three ABL adds (pkvm guest firmware, sec DRAM, BL31 DRAM).
+
+UFS: `google,ufshc` 0x3c400000, behind an SMMUv3, the boot device. LUN 0's own table was read from the phone
+(`pull-boot-info.sh`): 62,387,200 blocks of 4096, 35 partitions, `userdata` sda35 LBA 4,597,990..62,387,194
+and `userdata_exp.ai` sda34 (8 GiB) before it; `tools/mustang_install.py` holds the constants.
+
+## Modem, Wi-Fi and Bluetooth
+
+The modem is a Samsung S5400 (`mif,name = "s5400"`, `samsung,exynos-cp`) on PCIe channel 0 (`pcie@c500000`),
+with its shared-memory node; the same lga modem driver (s5400) covers it.
+
+Wi-Fi: a Broadcom chip on PCIe port 1 (`pcie@3c500000`); the phone's tree names its glue
+(`android,bcmdhd_wlan`) and pins but not the chip model. Bluetooth: the same chip's other half on a UART
+(`goog,nitrous`). The lga drivers were written from the Pixel 10's tree (BCM4383); this phone's chip and
+firmware files are to be read before the driver is tried on it.
+
+## Still to read from the phone
+
+- the Wi-Fi chip's PCI id and its firmware/calibration file names;
+- which UART Bluetooth uses and its firmware file;
+- whether the camera, audio and sensor blocks of the Pixel 10 Pro XL match the lga drivers' tables.
