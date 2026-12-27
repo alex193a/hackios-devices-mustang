@@ -119,18 +119,24 @@ Register widths: boitata 16-bit values (Samsung-style, page register `0xfcfc`); 
 - other modes: 4032x2272 (elements 1 and 5), 1920x1080 (element 3), 2016x1512 (element 4). All six mode
   lists are 117 pairs; the mode records differ in their fields.
 
-## What the scion driver needs and what is still open
+## What the scion driver now has and what is still open
 
-1. `hakios.lga_cam_table.h` keys only the first up-to-6 pairs + length + last pair; boitata t3 vs t4, front
-   el0 vs el2 and tele el0 vs el2 share those. A probe (index + expected pair) is needed (values above).
-2. The mode lists alone do not include the init lists; the init list (one per sensor) is a separate contiguous
-   list returned by the provider's settings accessor. Both would have to be written (init first).
-3. Per-mode extra lists (`+0x228`/`+0x278`/`+0x388`) are built in code (not contiguous in the file); whether
-   they are extra register writes the HAL sends or metadata is not yet known. For boitata they override PLL
-   registers 0x310/0x31c.
-4. C-PHY PHY settings for 2720 and 1962 Msym/s are not in the Pixel 10-derived `hakios.lga_cam_phy.h`, and
-   `lga_cam_link_up()` accepts only 2740 Msym/s. Mustang's own C-PHY register values must be read from its
-   library before the links can be brought up on a phone.
-5. Exposure limits / margins / gains and `gap_frame`/`gap_line` for the mustang modes are not yet extracted
-   (`+0x138` = 48 for the boitata mode and 48 for taotie modes; `+0x144` = 164 for boitata; pixel clock and
-   frame timing are known).
+1. `hakios.lga_cam_table.h` has the eight mustang lists (four init + four mode) and an optional probe
+   (index + expected pair) for the duplicate-looking mode lists; `lga_cam_search.h` passes over a candidate
+   whose probe does not match. The Pixel 10's lists are unchanged.
+2. `hakios.lga_cam_mode.h` has `lga_cam_mode_for(cam, mustang)` with the mustang modes above; `lga_cam_mode(cam)`
+   stays the Pixel 10's. `lga_cam_mode_set()` takes the init list too and `lga_cam_pairs()` writes three bytes a
+   pair to an 8-bit sensor (the taotie lists). Driver callers (`hakios.lga_cam_capture.c`,
+   `hakios.lga_cam_live.c`) fetch both lists through `hakios_lga_cam_table()`; raw test has mustang checks
+   (429 checks, 76 planted mistakes).
+3. Still open:
+   - C-PHY PHY settings for 2720 and 1962 Msym/s are not in the Pixel 10-derived `hakios.lga_cam_phy.h`, and
+     `lga_cam_link_up()` accepts only 2740 Msym/s for C-PHY; mustang's own C-PHY register values must be read
+     from its library before the links can be brought up on a phone. The mustang mode's `link` fields follow the
+     Pixel 10's camera placement as a placeholder (main 1, uw 4, front/tele 6).
+   - Per-mode extra lists (`+0x228`/`+0x278`/`+0x388`) are built in code (not contiguous in the file); whether
+     they are extra register writes the HAL sends or metadata is not yet known. For boitata they override PLL
+     registers 0x310/0x31c (the driver sends them as two words after the mode list).
+   - Exposure limits / margins / gains (the mode header uses the Pixel 10's same-family values) and
+     `gap_frame`/`gap_line` (also Pixel 10's) are not yet extracted for the mustang modes; only `+0x138` = 48
+     (boitata and taotie) and `+0x144` = 164 (boitata) were read.

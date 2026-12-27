@@ -92,8 +92,10 @@ running its four SensorSettingsV3 provider static initializers in an ARM64 emula
 mode of each sensor (boitata 4080x3072, frame lines 10928, line pixels 6120, pixel clock 2007040 kHz; taotie
 front 3840x2736 / 3900 / 7500 / 878180 kHz; uw 4032x3024 / 3900 / 7500 / 878180 kHz; tele 4032x3024 / 3882 /
 7500 / 877360 kHz), the first/last pairs and lengths of their long lists, and that all four are C-PHY 3-trio
-sensors (boitata ~2720 Msym/s, taotie 1962 Msym/s). The scion driver's Pixel 10 mode tables are still the ones
-in use; the C-PHY PHY settings for those two symbol rates remain to be extracted.
+sensors (boitata ~2720 Msym/s, taotie 1962 Msym/s). The scion driver now carries these mustang modes and their init/mode lists
+(`lga_cam_mode_for(cam, mustang)`, table probes for duplicate-looking lists, 8-bit pair writes for taotie); the C-PHY
+PHY settings for those two symbol rates remain to be extracted, and the link numbers/exposure limits/gaps still use the
+Pixel 10's values.
 
 ## PCIe ports
 

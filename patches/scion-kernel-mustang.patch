@@ -88,18 +88,82 @@ index 24dba81..bf3fa2c 100644
  	}
  	if (why == NULL) {
 diff --git a/drivers/camera/lga/hakios.lga_cam_capture.c b/drivers/camera/lga/hakios.lga_cam_capture.c
-index cf59f4b..1c152ba 100644
+index cf59f4b..cec791e 100644
 --- a/drivers/camera/lga/hakios.lga_cam_capture.c
 +++ b/drivers/camera/lga/hakios.lga_cam_capture.c
-@@ -117,7 +117,7 @@ hakios_lga_cam_capture(struct lga_cam_board *board, unsigned cam)
+@@ -104,24 +104,39 @@ hakios_lga_cam_generated(bool picture)
+ 	return why != NULL ? why : off;
+ }
+ 
++/* the lists this mode needs from the phone's /vendor, checked as each is read */
++static const char *
++tables(const struct lga_cam_mode *mode, const uint8_t **table, const uint8_t **init)
++{
++	const char *why = NULL;
++	*table = *init = NULL;
++	if (mode->init != NULL) {
++		why = hakios_lga_cam_table(mode->init, init);
++	}
++	if (why == NULL && mode->table != NULL) {
++		why = hakios_lga_cam_table(mode->table, table);
++	}
++	return why;
++}
++
+ const char *
+ hakios_lga_cam_prepare(unsigned cam)
  {
- 	const struct lga_cam_mode *mode = lga_cam_mode(cam);
+-	const struct lga_cam_mode *mode = lga_cam_mode(cam);
+-	const uint8_t *table;
+-	return mode->table == NULL ? NULL : hakios_lga_cam_table(mode->table, &table);
++	const struct lga_cam_mode *mode = lga_cam_mode_for(cam, hakios_lga_cam_board()->mustang);
++	const uint8_t *table, *init;
++	return tables(mode, &table, &init);
+ }
+ 
+ const char *
+ hakios_lga_cam_capture(struct lga_cam_board *board, unsigned cam)
+ {
+-	const struct lga_cam_mode *mode = lga_cam_mode(cam);
++	const struct lga_cam_mode *mode = lga_cam_mode_for(cam, board->mustang);
  	const struct lga_cam_exposure e = lga_cam_exposure_for(mode, mode->frame_lines / 2, FIRST_GAIN);
 -	struct lga_cam_shoot s = { .board = board, .part = lga_cam_part(cam), .mode = mode, .ring = &ring };
+-	const uint8_t *table = NULL;
 +	struct lga_cam_shoot s = { .board = board, .part = lga_cam_part_for(cam, board->mustang), .mode = mode, .ring = &ring };
- 	const uint8_t *table = NULL;
++	const uint8_t *table = NULL, *init = NULL;
  	uint32_t test = 0;
  	unsigned slot = 0;
+-	const char *off, *why = mode->table == NULL ? NULL : hakios_lga_cam_table(mode->table, &table);
++	const char *off, *why = tables(mode, &table, &init);
+ 	(void)PE_parse_boot_argn("lga_cam_test", &test, sizeof(test));
+ 	s.test = test == 1;
+ 	if (why == NULL) {
+@@ -133,7 +148,7 @@ hakios_lga_cam_capture(struct lga_cam_board *board, unsigned cam)
+ 	lga_cam_shape(&ring, mode, UINT16_MAX, UINT16_MAX);
+ 	why = places();
+ 	if (why == NULL) {
+-		why = lga_cam_start(&s, table, &e);
++		why = lga_cam_start(&s, table, init, &e);
+ 	}
+ 	if (why == NULL) {
+ 		say("lga_camera: %s: link %u: lanes %s before the sensor streamed (%x %x)\n", s.part->name, s.link->number,
+diff --git a/drivers/camera/lga/hakios.lga_cam_shoot.h b/drivers/camera/lga/hakios.lga_cam_shoot.h
+index 415f4f5..a76b15b 100644
+--- a/drivers/camera/lga/hakios.lga_cam_shoot.h
++++ b/drivers/camera/lga/hakios.lga_cam_shoot.h
+@@ -59,10 +59,10 @@ lga_cam_stop(struct lga_cam_shoot *s)
+ }
+ 
+ static inline const char *
+-lga_cam_start(struct lga_cam_shoot *s, const uint8_t *table, const struct lga_cam_exposure *e)
++lga_cam_start(struct lga_cam_shoot *s, const uint8_t *table, const uint8_t *init, const struct lga_cam_exposure *e)
+ {
+ 	struct lga_fe *fe = s->ring->fe;
+-	const char *why = lga_cam_mode_set(s->board, s->part, s->mode, table);
++	const char *why = lga_cam_mode_set(s->board, s->part, s->mode, table, init);
+ 	s->link = lga_cam_link_part(s->mode->link);
+ 	if (why == NULL) {
+ 		why = lga_cam_expose(s->board, s->part, s->mode, e);
 diff --git a/drivers/camera/lga/hakios.lga_camera.c b/drivers/camera/lga/hakios.lga_camera.c
 index 30b5505..39a8cb5 100644
 --- a/drivers/camera/lga/hakios.lga_camera.c
@@ -170,9 +234,18 @@ index 0e9ce1d..b3fbade 100644
  #ifndef _HAKIOS_LGA_LENS_H_
  #define _HAKIOS_LGA_LENS_H_
 diff --git a/drivers/camera/lga/live/hakios.lga_cam_live.c b/drivers/camera/lga/live/hakios.lga_cam_live.c
-index 9da1fa9..c229a6e 100644
+index 9da1fa9..9f9f5f8 100644
 --- a/drivers/camera/lga/live/hakios.lga_cam_live.c
 +++ b/drivers/camera/lga/live/hakios.lga_cam_live.c
+@@ -92,7 +92,7 @@ static void
+ live_look(int32_t slot, struct hakios_camera_frame *f, struct cam_pixels *px)
+ {
+ 	const struct cam_shot *shot = &hakios_camera_ring.shot[slot];
+-	const struct lga_cam_mode *m = lga_cam_mode(streaming);
++	const struct lga_cam_mode *m = lga_cam_mode_for(streaming, hakios_lga_cam_board()->mustang);
+ 	const struct lga_cam_view v = lga_cam_view(m, full == 0);
+ 	const uint32_t needs = shot->lines + m->margin;
+ 	px->base = (vm_offset_t)frame_at(&v, (unsigned)slot);
 @@ -110,7 +110,7 @@ live_look(int32_t slot, struct hakios_camera_frame *f, struct cam_pixels *px)
  	f->frame_lines_max = m->frame_lines * 2;
  	f->margin = m->margin;
@@ -182,16 +255,50 @@ index 9da1fa9..c229a6e 100644
  	f->focus = hakios_lga_cam_lens_place();
  }
  
-@@ -239,7 +239,7 @@ stream(struct lga_cam_board *board, unsigned cam)
+@@ -234,14 +234,29 @@ serve(struct lga_cam_shoot *s, unsigned cam)
+ }
+ 
+ /* the camera has power and said who it is */
++/* the lists this mode needs from the phone's /vendor, checked as each is read */
++static const char *
++tables(const struct lga_cam_mode *mode, const uint8_t **table, const uint8_t **init)
++{
++	const char *why = NULL;
++	*table = *init = NULL;
++	if (mode->init != NULL) {
++		why = hakios_lga_cam_table(mode->init, init);
++	}
++	if (why == NULL && mode->table != NULL) {
++		why = hakios_lga_cam_table(mode->table, table);
++	}
++	return why;
++}
++
+ static const char *
+ stream(struct lga_cam_board *board, unsigned cam)
  {
- 	const struct lga_cam_mode *mode = lga_cam_mode(cam);
+-	const struct lga_cam_mode *mode = lga_cam_mode(cam);
++	const struct lga_cam_mode *mode = lga_cam_mode_for(cam, board->mustang);
  	const struct lga_cam_view v = lga_cam_view(mode, full == 0);
 -	struct lga_cam_shoot s = { .board = board, .part = lga_cam_part(cam), .mode = mode, .ring = &receiver, .test = !learned[cam].known };
+-	const uint8_t *table = NULL;
+-	const char *off, *why = mode->table == NULL ? NULL : hakios_lga_cam_table(mode->table, &table);
 +	struct lga_cam_shoot s = { .board = board, .part = lga_cam_part_for(cam, board->mustang), .mode = mode, .ring = &receiver, .test = !learned[cam].known };
- 	const uint8_t *table = NULL;
- 	const char *off, *why = mode->table == NULL ? NULL : hakios_lga_cam_table(mode->table, &table);
++	const uint8_t *table = NULL, *init = NULL;
++	const char *off, *why = tables(mode, &table, &init);
  	if (why == NULL) {
-@@ -286,7 +286,7 @@ static bool
+ 		why = hakios_lga_cam_fe_on(&receiver.fe);
+ 	}
+@@ -256,7 +271,7 @@ stream(struct lga_cam_board *board, unsigned cam)
+ 	if (why == NULL) {
+ 		hakios_lga_cam_factory(board, cam);
+ 		hakios_lga_cam_lens_begin(board, cam);
+-		why = lga_cam_start(&s, table, &learned[cam].last);
++		why = lga_cam_start(&s, table, init, &learned[cam].last);
+ 	}
+ 	if (why == NULL) {
+ 		if (s.test) {
+@@ -286,7 +301,7 @@ static bool
  session(unsigned cam)
  {
  	struct lga_cam_board *board = hakios_lga_cam_board();
@@ -200,11 +307,21 @@ index 9da1fa9..c229a6e 100644
  	struct lga_cam_state state = { 0, 0 };
  	uint16_t id = 0;
  	const char *down, *why = hakios_lga_cam_board_rest();
-@@ -358,7 +358,7 @@ hakios_lga_cam_live(void)
+@@ -351,14 +366,14 @@ hakios_lga_cam_live(void)
+ 	(void)PE_parse_boot_argn("lga_cam_tele", &telephoto_zoom, sizeof(telephoto_zoom));
+ 	why = hakios_lga_i2c_ready(LGA_CAM_POWER_BUS);
+ 	for (unsigned cam = 0; why == NULL && cam < LGA_CAMS; cam++) {
+-		const struct lga_cam_mode *m = lga_cam_mode(cam);
++		const struct lga_cam_mode *m = lga_cam_mode_for(cam, hakios_lga_cam_board()->mustang);
+ 		const struct lga_cam_view v = lga_cam_view(m, full == 0);
+-		const uint8_t *table;
++		const uint8_t *table, *init;
+ 		lga_cam_shape(&receiver, m, (uint16_t)v.taken_width, (uint16_t)v.taken_height);
  		picture = receiver.out.stride * receiver.out.height > picture ? receiver.out.stride * receiver.out.height : picture;
  		frame = v.width * v.height * 2 > frame ? v.width * v.height * 2 : frame;
- 		if (m->table != NULL && (why = hakios_lga_cam_table(m->table, &table)) != NULL) {
+-		if (m->table != NULL && (why = hakios_lga_cam_table(m->table, &table)) != NULL) {
 -			say("lga_camera: %s has no settings: %s\n", lga_cam_part(cam)->name, why);
++		if ((why = tables(m, &table, &init)) != NULL) {
 +			say("lga_camera: %s has no settings: %s\n", lga_cam_part_for(cam, hakios_lga_cam_board()->mustang)->name, why);
  			telephoto = cam == LGA_CAM_TELE ? 0 : telephoto;
  			why = NULL;                     /* the others may have */
@@ -416,6 +533,91 @@ index 6842bf0..c6c5a2a 100644
  		return "not one of the cameras' switches";
  	}
  	return slg_put(s, (uint16_t)SLG_SWITCH(n), on);
+diff --git a/drivers/camera/lga/sensor/hakios.lga_cam_mode.h b/drivers/camera/lga/sensor/hakios.lga_cam_mode.h
+index bd9e78c..4f78b7c 100644
+--- a/drivers/camera/lga/sensor/hakios.lga_cam_mode.h
++++ b/drivers/camera/lga/sensor/hakios.lga_cam_mode.h
+@@ -27,6 +27,7 @@ struct lga_cam_mode {
+ 	uint8_t link;                           /* LGA_CAM_LINK_* */
+ 	uint16_t rate;                          /* lga_cam_link_up()'s */
+ 	uint32_t gap_frame, gap_line;           /* hakios.lga_fe_stream.h's */
++	const struct lga_cam_table *init;       /* a list sent before the mode's own, when the sensor has one. NULL: none */
+ 	const struct lga_cam_table *table;      /* first, from the phone; `before` pairs of it come last. NULL: none */
+ 	const struct lga_cam_word *words;
+ 	uint16_t nwords;
+@@ -84,6 +85,10 @@ static const struct lga_cam_word lga_cam_words_front[] = {
+ 	W(0x0340, 3200), W(0x0342, 8448), W(0x0344, 136), W(0x0346, 0), W(0x0348, 7815), W(0x034a, 2735), W(0x034c, 3840), W(0x034e, 2736),
+ 	LGA_3J1_END,
+ };
++/* the Pixel 10 Pro XL main's two later settings: its list carries 0x310 = 0xa6 and 0x31c = 0x43 */
++static const struct lga_cam_word lga_cam_words_mustang_main[] = {
++	W(0x0310, 0x00af), W(0x031c, 0x003f),
++};
+ #undef LGA_3J1_BEGIN
+ #undef LGA_3J1_PRIVATE
+ #undef LGA_3J1_CLOCKS
+@@ -93,7 +98,7 @@ static const struct lga_cam_word lga_cam_words_front[] = {
+ #undef ZEROS
+ 
+ static inline const struct lga_cam_mode *
+-lga_cam_mode(unsigned cam)
++lga_cam_mode_for(unsigned cam, bool mustang)
+ {
+ #define WORDS(w)                .words = w, .nwords = sizeof(w) / sizeof(w[0])
+ 	/* the gaps: stock's for the ultra-wide; for the others its formula, 920 to a microsecond, of the time between two frames */
+@@ -121,8 +126,51 @@ lga_cam_mode(unsigned cam)
+ 			.stream_on = 0x0100, .stream_off = 0, .least_lines = 4, .margin = 6, .again_most = 16 << 8, .dgain_most = 6 << 8,
+ 		},
+ 	};
++	/*
++	 * The Pixel 10 Pro XL's (mustang's): geometry, frame line, line length, pixel clock and the settings lists read from
++	 * its own camera library (docs/mustang-camera-modes.md). All four sensors are C-PHY with three trios: boitata about
++	 * 2720 Msym/s and the three taotie 1962 Msym/s. The link numbers here follow the Pixel 10's camera placement until
++	 * mustang's own links are read, and lga_cam_link_up() refuses any C-PHY rate but 2740 today. The margins, gains and
++	 * the gaps are the Pixel 10's same-family values until mustang's are read.
++	 */
++	static const struct lga_cam_mode mustang_modes[LGA_CAMS] = {
++		[LGA_CAM_MAIN] = {
++			.width = 4080, .height = 3072, .frame_lines = 10928, .line_pixels = 6120, .pixel_khz = 2007040,
++			.link = LGA_CAM_LINK_MAIN, .rate = 2720, .gap_frame = 0x13be16e, .gap_line = 0x1500,
++			.init = &lga_cam_table_mustang_main_init, .table = &lga_cam_table_mustang_main, WORDS(lga_cam_words_mustang_main),
++			.stream_on = 0x0100, .stream_off = 0, .least_lines = 16, .margin = 48, .again_most = 64 << 8, .dgain_most = 0x3e6,
++		},
++		[LGA_CAM_ULTRAWIDE] = {
++			.width = 4032, .height = 3024, .frame_lines = 3900, .line_pixels = 7500, .pixel_khz = 878180,
++			.link = LGA_CAM_LINK_WIDE, .rate = 1962, .gap_frame = 0xcd610, .gap_line = 0x14e8,
++			.init = &lga_cam_table_mustang_uw_init, .table = &lga_cam_table_mustang_uw,
++			.stream_on = 1, .stream_off = 0, .least_lines = 1, .margin = 10, .again_most = 16 << 8, .dgain_most = 6 << 8, .sony = true,
++		},
++		[LGA_CAM_TELE] = {
++			.width = 4032, .height = 3024, .frame_lines = 3882, .line_pixels = 7500, .pixel_khz = 877360,
++			.link = LGA_CAM_LINK_SHARED, .rate = 1962, .gap_frame = 0x167600, .gap_line = 0x1500,
++			.init = &lga_cam_table_mustang_tele_init, .table = &lga_cam_table_mustang_tele,
++			.stream_on = 1, .stream_off = 0, .least_lines = 1, .margin = 10, .again_most = 16 << 8, .dgain_most = 6 << 8, .sony = true,
++		},
++		[LGA_CAM_FRONT] = {
++			.width = 3840, .height = 2736, .frame_lines = 3900, .line_pixels = 7500, .pixel_khz = 878180,
++			.link = LGA_CAM_LINK_SHARED, .rate = 1962, .gap_frame = 0x43d9d5, .gap_line = 0x1500,
++			.init = &lga_cam_table_mustang_front_init, .table = &lga_cam_table_mustang_front,
++			.stream_on = 1, .stream_off = 0, .least_lines = 1, .margin = 10, .again_most = 16 << 8, .dgain_most = 6 << 8, .sony = true,
++		},
++	};
+ #undef WORDS
+-	return cam < LGA_CAMS ? &modes[cam] : NULL;
++	if (cam >= LGA_CAMS) {
++		return NULL;
++	}
++	return mustang ? &mustang_modes[cam] : &modes[cam];
++}
++
++/* the Pixel 10's table, for the callers that have no board */
++static inline const struct lga_cam_mode *
++lga_cam_mode(unsigned cam)
++{
++	return lga_cam_mode_for(cam, false);
+ }
+ 
+ static inline uint32_t
 diff --git a/drivers/camera/lga/sensor/hakios.lga_cam_parts.h b/drivers/camera/lga/sensor/hakios.lga_cam_parts.h
 index 83f46ad..9d42dce 100644
 --- a/drivers/camera/lga/sensor/hakios.lga_cam_parts.h
@@ -536,6 +738,87 @@ index 83f46ad..9d42dce 100644
  }
  
  #endif /* _HAKIOS_LGA_CAM_PARTS_H_ */
+diff --git a/drivers/camera/lga/sensor/hakios.lga_cam_run.h b/drivers/camera/lga/sensor/hakios.lga_cam_run.h
+index 12f338f..95cfd92 100644
+--- a/drivers/camera/lga/sensor/hakios.lga_cam_run.h
++++ b/drivers/camera/lga/sensor/hakios.lga_cam_run.h
+@@ -3,8 +3,8 @@
+  * One of the Pixel 10's sensors told its mode (hakios.lga_cam_mode.h), its exposure, and to stream or to stop. The camera
+  * has power and has said who it is (hakios.lga_cam_seq.h).
+  *
+- *   lga_cam_mode_set()      the settings; `table` is the phone's own list, checked by lga_cam_table_whole(), or NULL when
+- *                           the mode needs none
++ *   lga_cam_mode_set()      the settings; `init` and `table` are the phone's own lists (checked by lga_cam_table_whole()),
++ *                           or NULL when the mode has none
+  *   lga_cam_expose()        exposure and gain, held inside the mode's limits, all taken by the same frame
+  *   lga_cam_test_colours()  flat colours in place of what the lens sees; lga_cam_test_over(): the lens's picture again
+  *   lga_cam_stream()        go, or stop; the frame under way still comes
+@@ -42,6 +42,8 @@ lga_cam_pairs(const struct lga_cam_board *b, const struct lga_cam_part *part, co
+ 			why = "a sensor's settings have something else among them";
+ 		} else if (is.reg == LGA_CAM_PAIR_WAIT) {
+ 			b->power->wait_us(b->power->ctx, is.value);
++		} else if (part->data_bytes == 1) {
++			why = lga_cam_wr(b, part, (uint16_t)is.reg, (uint16_t)is.value);
+ 		} else {
+ 			why = lga_cam_wr16(b, part, (uint16_t)is.reg, (uint16_t)is.value);
+ 		}
+@@ -63,10 +65,20 @@ lga_cam_words(const struct lga_cam_board *b, const struct lga_cam_part *part, co
+ }
+ 
+ static inline const char *
+-lga_cam_mode_set(const struct lga_cam_board *b, const struct lga_cam_part *part, const struct lga_cam_mode *m, const uint8_t *table)
++lga_cam_mode_set(const struct lga_cam_board *b, const struct lga_cam_part *part, const struct lga_cam_mode *m, const uint8_t *table,
++                 const uint8_t *init)
+ {
+ 	const char *why = NULL;
+-	if (m->table != NULL) {
++	if (m->init != NULL) {
++		why = init == NULL ? "the sensor needs its settings from the phone's /vendor" : lga_cam_table_whole(m->init, init);
++		if (why == NULL) {
++			why = lga_cam_pairs(b, part, init + m->init->before * LGA_CAM_PAIR, m->init->pairs);
++		}
++		if (why == NULL) {
++			why = lga_cam_pairs(b, part, init, m->init->before);
++		}
++	}
++	if (why == NULL && m->table != NULL) {
+ 		why = table == NULL ? "the sensor needs its settings from the phone's /vendor" : lga_cam_table_whole(m->table, table);
+ 		if (why == NULL) {
+ 			why = lga_cam_pairs(b, part, table + m->table->before * LGA_CAM_PAIR, m->table->pairs);
+diff --git a/drivers/camera/lga/sensor/hakios.lga_cam_search.h b/drivers/camera/lga/sensor/hakios.lga_cam_search.h
+index 0d36620..a297efd 100644
+--- a/drivers/camera/lga/sensor/hakios.lga_cam_search.h
++++ b/drivers/camera/lga/sensor/hakios.lga_cam_search.h
+@@ -1,7 +1,8 @@
+ /* SPDX-License-Identifier: MIT-0 */
+ /*
+- * One of the lists of hakios.lga_cam_table.h looked for in a big file that is read in pieces. The first place whose pairs
+- * begin the list is taken, and the whole list from there has to hold up; a second try elsewhere is not made.
++ * One of the lists of hakios.lga_cam_table.h looked for in a big file that is read in pieces. A place whose pairs begin
++ * the list is taken unless its probe pair says it is another list (the phone keeps several that look alike at both ends);
++ * the whole list from there has to hold up, and a second try elsewhere is not made for a list that does not.
+  *
+  * Plain C, tested as hakios.lga_fe.h says. Not run on a phone.
+  */
+@@ -10,7 +11,7 @@
+ 
+ #include "hakios.lga_cam_table.h"
+ 
+-#define LGA_CAM_SEARCHES        3               /* the lists there are */
++#define LGA_CAM_SEARCHES        12              /* the lists kept: one init and one mode for each of four cameras, with room */
+ 
+ struct lga_cam_search {
+ 	/* the file's size into *size and, with length not 0, that piece of it; 0 or an errno. `at` a multiple of `align` */
+@@ -70,6 +71,9 @@ lga_cam_search(struct lga_cam_search *s)
+ 			if (lga_cam_search_copy(s, s->found, s->table, bytes) != 0) {
+ 				return "the phone's camera package could not be read";
+ 			}
++			if (!lga_cam_table_probes(s->want, s->table)) {
++				continue;
++			}
+ 			return lga_cam_table_whole(s->want, s->table);
+ 		}
+ 	}
 diff --git a/drivers/camera/lga/sensor/hakios.lga_cam_seq.h b/drivers/camera/lga/sensor/hakios.lga_cam_seq.h
 index 4b2bf6d..b35dd03 100644
 --- a/drivers/camera/lga/sensor/hakios.lga_cam_seq.h
@@ -548,6 +831,115 @@ index 4b2bf6d..b35dd03 100644
  };
  
  struct lga_cam_state {
+diff --git a/drivers/camera/lga/sensor/hakios.lga_cam_table.h b/drivers/camera/lga/sensor/hakios.lga_cam_table.h
+index 6c51631..d58b3ce 100644
+--- a/drivers/camera/lga/sensor/hakios.lga_cam_table.h
++++ b/drivers/camera/lga/sensor/hakios.lga_cam_table.h
+@@ -31,6 +31,11 @@ struct lga_cam_pair {
+ 	uint32_t reg, value;
+ };
+ 
++struct lga_cam_probe {
++	uint16_t at;                            /* index into the list whose first pairs begin after `before` */
++	struct lga_cam_pair pair;
++};
++
+ struct lga_cam_table {
+ 	const char *name;
+ 	struct lga_cam_pair first[LGA_CAM_KEYS];
+@@ -38,6 +43,8 @@ struct lga_cam_table {
+ 	struct lga_cam_pair last;
+ 	uint16_t before;                        /* pairs of another list, needed too, that end where this one begins */
+ 	uint16_t pairs;
++	uint8_t has_probe;                      /* pairs that look alike at both ends and length need one more pair */
++	struct lga_cam_probe probe;
+ };
+ 
+ #define LGA_CAM_TABLE_BYTES(t)  (((uint32_t)(t)->before + (t)->pairs) * LGA_CAM_PAIR)
+@@ -45,13 +52,51 @@ struct lga_cam_table {
+ 
+ /* the main sensor's: its mode 0 lies directly before the settings it starts from */
+ static const struct lga_cam_table lga_cam_table_gn8 = {
+-	"main", { { 0xfcfc, 0x2003 }, { 0x4800, 0x0300 }, { 0x4802, 0 }, { 0x4804, 0x30 } }, 4, { 0x4c8a, 0x32 }, 392, 5397
++	"main", { { 0xfcfc, 0x2003 }, { 0x4800, 0x0300 }, { 0x4802, 0 }, { 0x4804, 0x30 } }, 4, { 0x4c8a, 0x32 }, 392, 5397, 0, { 0, { 0, 0 } }
+ };
+ static const struct lga_cam_table lga_cam_table_tele = {
+-	"telephoto", { { 0xfcfc, 0x4000 }, { 0x6010, 1 }, { LGA_CAM_PAIR_WAIT, 3000 }, { 0x6000, 5 }, { 0x6214, 0x7971 } }, 5, { 0x5b84, 8 }, 0, 371
++	"telephoto", { { 0xfcfc, 0x4000 }, { 0x6010, 1 }, { LGA_CAM_PAIR_WAIT, 3000 }, { 0x6000, 5 }, { 0x6214, 0x7971 } }, 5, { 0x5b84, 8 }, 0, 371, 0, { 0, { 0, 0 } }
+ };
+ static const struct lga_cam_table lga_cam_table_front = {
+-	"front", { { 0xfcfc, 0x4000 }, { 0x6000, 5 }, { 0x6214, 0x7971 }, { 0x6218, 0x7150 }, { 0x6028, 0x2000 }, { 0x90c8, 0 } }, 6, { 0x5b84, 8 }, 0, 364
++	"front", { { 0xfcfc, 0x4000 }, { 0x6000, 5 }, { 0x6214, 0x7971 }, { 0x6218, 0x7150 }, { 0x6028, 0x2000 }, { 0x90c8, 0 } }, 6, { 0x5b84, 8 }, 0, 364, 0, { 0, { 0, 0 } }
++};
++
++/*
++ * The Pixel 10 Pro XL's (mustang's) lists, read from its liblyric_hwl.so (docs/mustang-camera-modes.md): one init list and
++ * one mode list per sensor. The mode lists of a sensor look alike at both ends and in length, so each carries a probe pair
++ * (0-based index in the mode list) that tells the modes apart.
++ */
++static const struct lga_cam_table lga_cam_table_mustang_main_init = {
++	"main init", { { 0x0136, 0x1800 }, { 0x013e, 0x0240 }, { 0x6214, 0xffff }, { 0x6216, 0xffff }, { 0x6218, 0xffff }, { 0x621a, 0 } },
++	6, { 0x8d44, 0 }, 0, 4578, 0, { 0, { 0, 0 } }
++};
++static const struct lga_cam_table lga_cam_table_mustang_main = {
++	"main", { { 0xfcfc, 0x4000 }, { 0x6000, 5 }, { 0x6214, 0xffff }, { 0x6216, 0xffff }, { 0x6218, 0xffff }, { 0x621a, 0 } },
++	6, { 0x6000, 0x85 }, 0, 591, 1, { 546, { 0x0340, 0x2ab0 } }
++};
++static const struct lga_cam_table lga_cam_table_mustang_front_init = {
++	"front init", { { 0x0136, 0x18 }, { 0x0137, 0x93 }, { 0x3304, 0 }, { 0x33f0, 7 }, { 0x33f1, 5 }, { 0x0111, 3 } },
++	6, { 0x1248, 0 }, 0, 236, 0, { 0, { 0, 0 } }
++};
++static const struct lga_cam_table lga_cam_table_mustang_front = {
++	"front", { { 0x0112, 0x0a }, { 0x0113, 0x0a }, { 0x0114, 2 }, { 0x3239, 0 }, { 0x0342, 0x1d }, { 0x0343, 0x4c } },
++	6, { 0x0859, 0x29 }, 0, 143, 1, { 12, { 0x0346, 1 } }
++};
++static const struct lga_cam_table lga_cam_table_mustang_uw_init = {
++	"ultra-wide init", { { 0x0136, 0x18 }, { 0x0137, 0x93 }, { 0xf800, 0xf4 }, { 0xf801, 0xf4 }, { 0xf802, 0x29 }, { 0xf803, 0xfa } },
++	6, { 0x1248, 0 }, 0, 365, 0, { 0, { 0, 0 } }
++};
++static const struct lga_cam_table lga_cam_table_mustang_uw = {
++	"ultra-wide", { { 0x0112, 0x0a }, { 0x0113, 0x0a }, { 0x0114, 2 }, { 0x3239, 0 }, { 0x0342, 0x1d }, { 0x0343, 0x4c } },
++	6, { 0x0859, 0x29 }, 0, 129, 0, { 0, { 0, 0 } }
++};
++static const struct lga_cam_table lga_cam_table_mustang_tele_init = {
++	"telephoto init", { { 0x0136, 0x18 }, { 0x0137, 0x93 }, { 0x3304, 0 }, { 0x33f0, 2 }, { 0x33f1, 5 }, { 0x0111, 3 } },
++	6, { 0x520d, 7 }, 0, 228, 0, { 0, { 0, 0 } }
++};
++static const struct lga_cam_table lga_cam_table_mustang_tele = {
++	"telephoto", { { 0x0112, 0x0a }, { 0x0113, 0x0a }, { 0x0114, 2 }, { 0x3239, 0 }, { 0x0342, 0x1d }, { 0x0343, 0x4c } },
++	6, { 0x0859, 0x29 }, 0, 117, 1, { 12, { 0x0346, 0 } }
+ };
+ 
+ /* false when it is not a setting of a 16-bit register nor a wait */
+@@ -80,6 +125,18 @@ lga_cam_table_at(const struct lga_cam_table *t, const uint8_t *p)
+ 	return true;
+ }
+ 
++/* p has LGA_CAM_TABLE_BYTES(t); false when the probe pair, if any, is not the one expected */
++static inline bool
++lga_cam_table_probes(const struct lga_cam_table *t, const uint8_t *p)
++{
++	struct lga_cam_pair is;
++	if (!t->has_probe) {
++		return true;
++	}
++	return t->probe.at < t->pairs && lga_cam_table_pair(p + ((uint32_t)t->before + t->probe.at) * LGA_CAM_PAIR, &is) &&
++	       is.reg == t->probe.pair.reg && is.value == t->probe.pair.value;
++}
++
+ /* p has LGA_CAM_TABLE_BYTES(t) */
+ static inline const char *
+ lga_cam_table_whole(const struct lga_cam_table *t, const uint8_t *p)
+@@ -94,6 +151,9 @@ lga_cam_table_whole(const struct lga_cam_table *t, const uint8_t *p)
+ 			return "a sensor's settings have something else among them";
+ 		}
+ 	}
++	if (!lga_cam_table_probes(t, p)) {
++		return "a sensor's settings are not the ones expected";
++	}
+ 	return is.reg == t->last.reg && is.value == t->last.value ? NULL : "a sensor's settings do not end where they should";
+ }
+ 
 diff --git a/drivers/display/panel/lga/hakios.gs_panels.h b/drivers/display/panel/lga/hakios.gs_panels.h
 index c51b14c..1c923f3 100644
 --- a/drivers/display/panel/lga/hakios.gs_panels.h
@@ -1639,6 +2031,19 @@ index cf5466e..786460e 100755
  mistake $D '.whole_layer = true' '.whole_layer = false' "iOS's Bluetooth given Broadcom's answers"
  mistake $D '|| allowed != 1) {' '|| allowed == 7) {
  		return true;' 'the power line set without leave'
+diff --git a/tools/lga-cam-raw-test.sh b/tools/lga-cam-raw-test.sh
+index 7682a0f..5d208be 100755
+--- a/tools/lga-cam-raw-test.sh
++++ b/tools/lga-cam-raw-test.sh
+@@ -129,4 +129,8 @@ C=hakios.lga_cam_search.h
+ mistake $C 'at += s->buffer_bytes - s->align' 'at += s->buffer_bytes' 'a list across two pieces missed'
+ mistake $C 'at + i < before || size - (at + i - before) < bytes' 'at + i < before' 'read past the end'
+ mistake $C 's->found = at + i - before;' 's->found = at + i;' "the list before it forgotten"
++mistake $T 'is.reg == t->probe.pair.reg && is.value == t->probe.pair.value' '1' "a probe pair not looked at"
++mistake $O '.frame_lines = 10928, .line_pixels = 6120' '.frame_lines = 10920, .line_pixels = 6120' "the main camera's own timing lost"
++mistake $N 'if (part->data_bytes == 1) {' 'if (0) {' "an 8-bit sensor's settings written in 16 bits"
++mistake $C 'if (!lga_cam_table_probes(s->want, s->table)) {' 'if (0) {' "a list with another probe taken"
+ echo "lga-cam-raw-test: $n mistakes, all caught"
 diff --git a/tools/lga-cam-test.sh b/tools/lga-cam-test.sh
 index 82f4bfc..79297ab 100755
 --- a/tools/lga-cam-test.sh
@@ -1740,6 +2145,158 @@ index fb1c7fb..7e23366 100644
  bool hakios_sta_present(void) { return now_us >= P.wifi_after * 1e6; }
  
  /* ---- the CPM and the pads ---- */
+diff --git a/tools/lga_cam_raw_test.c b/tools/lga_cam_raw_test.c
+index 5253618..20e55e6 100644
+--- a/tools/lga_cam_raw_test.c
++++ b/tools/lga_cam_raw_test.c
+@@ -291,6 +291,9 @@ list(const struct lga_cam_table *t, uint32_t *bytes)
+ 		} else if (i == all - 1) {
+ 			v[0] = t->last.reg;
+ 			v[1] = t->last.value;
++		} else if (t->has_probe && i - t->before == t->probe.at) {
++			v[0] = t->probe.pair.reg;
++			v[1] = t->probe.pair.value;
+ 		} else if (i == 0) {
+ 			v[0] = 0xfcfc;                  /* what lies before goes to the public page */
+ 			v[1] = 0x4000;
+@@ -321,7 +324,7 @@ camera_tests(void)
+ 		struct lga_cam_shoot s = { .board = &t.board, .part = lga_cam_part(cam), .mode = mode, .ring = &t.ring };
+ 		CHECK(lga_fe_open(&t.fe) == NULL, "open");
+ 		lga_cam_shape(&t.ring, mode, 0xffff, 0xffff);
+-		CHECK(lga_cam_start(&s, table, &e) == NULL && s.rested && m->order_bad == 0 && m->held_writes == 3 && !m->held, "a camera started");
++		CHECK(lga_cam_start(&s, table, NULL, &e) == NULL && s.rested && m->order_bad == 0 && m->held_writes == 3 && !m->held, "a camera started");
+ 		for (unsigned i = 0; i < 4; i++) {
+ 			CHECK(lga_cam_frame(&t.ring, 300, &slot, &n) == NULL && n == i, "its frames");
+ 		}
+@@ -370,16 +373,16 @@ camera_tests(void)
+ 			s.ring = &t.ring;
+ 			(void)lga_fe_open(&t.fe);
+ 			lga_cam_shape(&t.ring, mode, 0xffff, 0xffff);
+-			CHECK(IS(lga_cam_start(&s, table, &e), "planned") && *R(&t.m, 0xa4707c) == 0 && !t.m.streams &&
++			CHECK(IS(lga_cam_start(&s, table, NULL, &e), "planned") && *R(&t.m, 0xa4707c) == 0 && !t.m.streams &&
+ 			    (!t.m.held || t.m.failed_reg == 0x0104), "a message that fails: nothing left running");
+ 			end(&t);
+ 		}
+ 		if (mode->table != NULL) {
+ 			make(&t, cam, 33000);
+ 			s.ring = &t.ring;
+-			CHECK(IS(lga_cam_start(&s, NULL, &e), "the sensor needs its settings from the phone's /vendor") && t.m.messages == 0, "no list: nothing sent");
++			CHECK(IS(lga_cam_start(&s, NULL, NULL, &e), "the sensor needs its settings from the phone's /vendor") && t.m.messages == 0, "no list: nothing sent");
+ 			table[bytes - 8]++;
+-			CHECK(IS(lga_cam_start(&s, table, &e), "a sensor's settings do not end where they should") && t.m.messages == 0, "a wrong list: nothing sent");
++			CHECK(IS(lga_cam_start(&s, table, NULL, &e), "a sensor's settings do not end where they should") && t.m.messages == 0, "a wrong list: nothing sent");
+ 			end(&t);
+ 		}
+ 		free(table);
+@@ -394,7 +397,7 @@ camera_tests(void)
+ 	make(&t, LGA_CAM_ULTRAWIDE, 33000);
+ 	struct lga_cam_shoot s = { .board = &t.board, .part = lga_cam_part(LGA_CAM_ULTRAWIDE), .mode = mode, .ring = &t.ring, .test = true };
+ 	lga_cam_shape(&t.ring, mode, 0xffff, 0xffff);
+-	CHECK(lga_cam_start(&s, NULL, &e) == NULL && sensor_word(&t.m, 0x0600) == 1 && sensor_word(&t.m, 0x0602) == 0x300 && sensor_word(&t.m, 0x0604) == 0x200 &&
++	CHECK(lga_cam_start(&s, NULL, NULL, &e) == NULL && sensor_word(&t.m, 0x0600) == 1 && sensor_word(&t.m, 0x0602) == 0x300 && sensor_word(&t.m, 0x0604) == 0x200 &&
+ 	    sensor_word(&t.m, 0x0606) == 0x100 && sensor_word(&t.m, 0x0608) == 0x180, "the sensor's flat colours");
+ 	CHECK(IS(lga_cam_frame(&t.ring, 300, &slot, &n), "no frame arrived"), "a receiver that was not opened gets nothing, and says so");
+ 	end(&t);
+@@ -506,6 +509,91 @@ search_tests(void)
+ 	free(found);
+ }
+ 
++struct wr_mock {
++	uint8_t last[4];
++	size_t n;
++	int calls;
++};
++
++static const char *
++wr_msg(void *ctx, uint8_t bus, uint8_t addr, const uint8_t *tx, size_t ntx, uint8_t *rx, size_t nrx)
++{
++	struct wr_mock *w = ctx;
++	(void)bus; (void)addr; (void)rx; (void)nrx;
++	w->calls++;
++	w->n = ntx;
++	memcpy(w->last, tx, ntx < sizeof(w->last) ? ntx : sizeof(w->last));
++	return NULL;
++}
++
++/* the Pixel 10 Pro XL's own modes and lists (docs/mustang-camera-modes.md) */
++static void
++mustang_tests(void)
++{
++	static const struct { uint16_t w, h, lines, pixels; uint32_t khz; } want[LGA_CAMS] = {
++		[LGA_CAM_MAIN] = { 4080, 3072, 10928, 6120, 2007040 }, [LGA_CAM_ULTRAWIDE] = { 4032, 3024, 3900, 7500, 878180 },
++		[LGA_CAM_TELE] = { 4032, 3024, 3882, 7500, 877360 }, [LGA_CAM_FRONT] = { 3840, 2736, 3900, 7500, 878180 },
++	};
++	static const struct { const struct lga_cam_table *init, *mode; } lists[LGA_CAMS] = {
++		[LGA_CAM_MAIN] = { &lga_cam_table_mustang_main_init, &lga_cam_table_mustang_main },
++		[LGA_CAM_ULTRAWIDE] = { &lga_cam_table_mustang_uw_init, &lga_cam_table_mustang_uw },
++		[LGA_CAM_TELE] = { &lga_cam_table_mustang_tele_init, &lga_cam_table_mustang_tele },
++		[LGA_CAM_FRONT] = { &lga_cam_table_mustang_front_init, &lga_cam_table_mustang_front },
++	};
++	for (unsigned cam = 0; cam < LGA_CAMS; cam++) {
++		const struct lga_cam_mode *m = lga_cam_mode_for(cam, true);
++		CHECK(m != NULL && m->width == want[cam].w && m->height == want[cam].h && m->frame_lines == want[cam].lines &&
++		    m->line_pixels == want[cam].pixels && m->pixel_khz == want[cam].khz, "a mustang camera's size and times");
++		CHECK(m->init == lists[cam].init && m->table == lists[cam].mode, "its init and mode lists");
++		uint32_t bytes, ibytes;
++		uint8_t *t = list(m->table, &bytes), *i = list(m->init, &ibytes);
++		CHECK(lga_cam_table_whole(m->table, t) == NULL && lga_cam_table_whole(m->init, i) == NULL, "its lists hold up");
++		if (m->table->has_probe) {
++			uint64_t *pv = (uint64_t *)(void *)(t + (m->table->before + m->table->probe.at) * 16 + 8);
++			const uint64_t was = *pv;
++			*pv = was == 0x1234 ? 0x5678 : 0x1234;
++			CHECK(IS(lga_cam_table_whole(m->table, t), "a sensor's settings are not the ones expected"), "a probe tells them apart");
++			*pv = was;
++		}
++		free(i);
++		free(t);
++	}
++	CHECK(lga_cam_table_mustang_main.pairs == 591 && lga_cam_table_mustang_main_init.pairs == 4578 &&
++	    lga_cam_table_mustang_uw.pairs == 129 && lga_cam_table_mustang_uw_init.pairs == 365 &&
++	    lga_cam_table_mustang_tele.pairs == 117 && lga_cam_table_mustang_tele_init.pairs == 228 &&
++	    lga_cam_table_mustang_front.pairs == 143 && lga_cam_table_mustang_front_init.pairs == 236, "the mustang lists' lengths");
++	/* an 8-bit sensor's long list: two address bytes and one value byte each (a taotie's mode list) */
++	{
++		struct wr_mock w = { { 0 }, 0, 0 };
++		struct lga_cam_board b = { .message = wr_msg, .ctx = &w };
++		const struct lga_cam_part part = { .bus = 8, .addr = 0x1a, .data_bytes = 1 };
++		uint8_t pairs[32];
++		uint64_t v[2] = { 0x0112, 0x0a };
++		memcpy(pairs, v, 16);
++		v[0] = 0x0342; v[1] = 0x1d;
++		memcpy(pairs + 16, v, 16);
++		CHECK(lga_cam_pairs(&b, &part, pairs, 2) == NULL && w.calls == 2 && w.n == 3 && w.last[0] == 0x03 && w.last[1] == 0x42 &&
++		    w.last[2] == 0x1d, "an 8-bit sensor's settings written as three bytes");
++	}
++	/* a fake duplicate with another probe value before the real list: search must pass it over */
++	const struct lga_cam_table *t = &lga_cam_table_mustang_main;
++	uint32_t bytes;
++	uint8_t *l = list(t, &bytes);
++	const uint64_t size = 1 << 20;
++	uint8_t *file = malloc(size), *buffer = malloc(64 << 10), *found = malloc(bytes);
++	for (uint64_t k = 0; k < size; k++) {
++		file[k] = (uint8_t)(k * 2654435761u >> 13);
++	}
++	memcpy(file + 0x10000, l, bytes);
++	uint64_t *pv = (uint64_t *)(void *)(file + 0x10000 + (t->before + t->probe.at) * 16 + 8);
++	*pv = 0x1234;
++	memcpy(file + 0x40000, l, bytes);
++	struct file f = { file, size, 0, 0, 0 };
++	struct lga_cam_search s = { .part = part, .ctx = &f, .want = t, .buffer = buffer, .buffer_bytes = 64 << 10, .align = 4096, .table = found };
++	CHECK(lga_cam_search(&s) == NULL && s.found == 0x40000 && memcmp(found, l, bytes) == 0, "a list with another probe passed over");
++	free(l); free(file); free(buffer); free(found);
++}
++
+ static void
+ map_test(void)
+ {
+@@ -529,6 +617,7 @@ main(void)
+ 	camera_tests();
+ 	exposure_tests();
+ 	search_tests();
++	mustang_tests();
+ 	map_test();
+ 	printf("lga_cam_raw_test: %d checks, %d failed\n", checks, failed);
+ 	return failed != 0;
 diff --git a/tools/lga_cam_test.c b/tools/lga_cam_test.c
 index cfa0414..e77d534 100644
 --- a/tools/lga_cam_test.c
