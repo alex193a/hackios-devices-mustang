@@ -1,4 +1,4 @@
-# lga block addresses, by devices/mustang/soc/lga-addrs.py from /Volumes/SSD1TB/mustang/out/merged_b0.dtb: notes, not boot-arguments
+# lga block addresses, by devices/mustang/soc/lga-addrs.py from boot-info/fdt.dtb: notes, not boot-arguments
 lga_gic=0x5880000	# GICv3 distributor (the redistributors 0x10000 on): /interrupt-controller@5880000
 lga_wdt_cl0=0x200c4000	# cluster 0 watchdog (google,wdt: id +0x00, control +0x08, key +0x10): /watchdog_cl0@200c4000
 lga_wdt_cl1=0x200c5000	# cluster 1 watchdog: /watchdog_cl1@200c5000
@@ -20,5 +20,5 @@ lga_bldr_log_mem=0x95600000	# reserved memory: the bootloader's log: /reserved-m
 lga_abl_mem=0xbe000000	# reserved memory: ABL (its 16 MiB against the panel's 1344 x 2992 x 4): /reserved-memory/abl@be000000
 lga_aoc_mem=0x8d200000	# reserved memory: always-on compute: /reserved-memory/aoc@8d200000
 lga_tpu_fw_mem=0x9fc00000	# reserved memory: TPU firmware: /reserved-memory/tpu_fw@9fc00000
-lga_gsa_mem=0xa2400000	# reserved memory: the security processor: /reserved-memory/gsa-gme@a2400000
+lga_gsa_mem=0xa2400000	# reserved memory: the security processor: /reserved-memory/gsa-gme
 lga_gpu_fw_mem=0xb9f00000	# reserved memory: the GPU's firmware (rgx.fw.signed): /reserved-memory/gpu_fw@b9f00000

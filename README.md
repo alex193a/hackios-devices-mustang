@@ -6,21 +6,24 @@ A HakiOS device repository for the **Google Pixel 10 Pro XL** (`mustang`, "MUSTA
 ([3kierz/hackios-devices-shiba](https://github.com/3kierz/hackios-devices-shiba)) and the Pixel 8a port by Martin Valba
 ([Martinvlba/hakios-devices-akita](https://github.com/Martinvlba/hakios-devices-akita)).
 
-> **Status: not yet booted on a Pixel 10 Pro XL -- no phone has even been connected.** Everything here was read from
-> Google's **factory image for mustang, build CP3A.261005.005** (pulled over HTTP ranges from dl.google.com and unpacked
-> on the computer, 2026-12-27: the bootloader's image, the OTA payload's partitions, the base device trees and the mustang
-> MP overlay), from the **December OTA CP4A.261205.008.B3**, from **mainline Linux's lga.dtsi** (merged for 7.4), and from
-> the Scion project's Pixel 10 bring-up notes ([Scion-Project/scion-soc-lga](https://github.com/Scion-Project/scion-soc-lga),
-> MIT, read for facts). See [STATUS.md](STATUS.md) and [device.conf](device.conf).
+> **Status: not yet booted on a Pixel 10 Pro XL.** The phone was read in Android on 2026-12-27 (build
+> **CP4A.261205.008.B3**, bootloader **deepspace-17.4-16433848**, slot `_b`, Android 17; `pull-boot-info.sh`): its own
+> `/sys/firmware/fdt`, LUN 0's GPT and `/proc/iomem` are the authority for every number below, with Google's **factory
+> image for mustang, build CP3A.261005.005** (pulled over HTTP ranges from dl.google.com and unpacked on the computer:
+> the bootloader's image, the base device trees and the mustang MP overlay), its **December OTA CP4A.261205.008.B3**
+> (the payload's partitions), **mainline Linux's lga.dtsi** (merged for 7.4) and the Scion project's Pixel 10 bring-up
+> notes ([Scion-Project/scion-soc-lga](https://github.com/Scion-Project/scion-soc-lga), MIT, read for facts) agreeing
+> with it. **The bootloader is locked** (`ro.boot.flash.locked=1`, verified boot green): `fastboot boot` is refused
+> until it is unlocked, and unlocking erases the phone. See [STATUS.md](STATUS.md) and [device.conf](device.conf).
 
 | What | Value |
 |---|---|
 | Board (the tree's `model`) | MUSTANG MP based on LGA |
 | SoC | Google Tensor G5 (laguna, `google,lga`): Google's own silicon, the first Tensor not of the Exynos lineage; 2 x Cortex-A520, 5 x Cortex-A725, 1 x Cortex-X4; Imagination PowerVR DXT-48-1536 |
 | Compatible | `google,mustang`, `google,lga-mustang`, `google,lga` (the MP overlay, dtbo entry 30, board id 0x70506) |
-| RAM | 16 GiB: 8 x 2 GiB from 0x80000000 (the phone's own tree; the bootloader fills the banks in) |
-| Storage | UFS on Google's own host (google,ufshc 0x3c400000, behind an SMMUv3), the boot device; LUN 0 (sda) carries 38 partitions, userdata the last |
-| Panel | google-mtea, **1344 x 2992**, command mode, behind a VeriSilicon DC9x00 (0xee00000) -- no splash or framebuffer address anywhere in any tree |
+| RAM | 16 GiB: 8 x 2 GiB from 0x80000000 to 0xbffffffff (the phone's live tree: /memory@80000000 ... /memory@b80000000) |
+| Storage | UFS on Google's own host (google,ufshc 0x3c400000, behind an SMMUv3), the boot device; LUN 0 (sda) is 62,387,200 blocks of 4096 (238 GiB, 499,097,600 sectors of 512) in **35 partitions** (GPT at LBA 2, usable 6..62,387,194); **userdata** is sda35, LBA 4,597,990..62,387,194 (57,789,205 blocks, 220.4 GiB), with **userdata_exp.ai** (sda34, 8 GiB) just before it |
+| Panel | google-mtea, **1344 x 2992 at 60 Hz** (`/chosen/display/panel@0` on the phone: mode `1344x2992@60:60`, brightness 4637, detection_state ok), command mode, behind a VeriSilicon DC9x00 (0xee00000) -- no splash or framebuffer address anywhere in any tree |
 | iOS | 27.2 (24B119) for iPhone12,1 (n104ap, A13, arm64e): `fetch-ipsw.sh` |
 | Base kernel | [Martinvlba/hakios-xnu-kernel](https://github.com/Martinvlba/hakios-xnu-kernel), branch `akita-port` (iOS 27) |
 
@@ -51,16 +54,18 @@ an AVB footer needed even unlocked, no ramdisk in boot -- `u-boot/boot-image` is
 
 ## Before the first boot
 
-1. **The bootloader unlocked** (`fastboot flashing unlock` -- it erases the phone; a second phone, or a deliberate
-   wipe). `fastboot getvar unlocked` is what counts.
-2. **This phone's own facts** (Android with root):
+1. **The bootloader unlocked** -- today the phone says `ro.boot.flash.locked=1` (verified boot green), so
+   `fastboot boot` is refused. `fastboot flashing unlock` erases the phone: a second phone, or a deliberate wipe.
+   `fastboot getvar unlocked` is what counts.
+2. **This phone's own facts** -- already pulled on 2026-12-27 into `boot-info/` (kept out of git: they carry the
+   phone's identifiers), and `tools/mustang_install.py`'s constants come from them:
    ```sh
-   devices/mustang/pull-boot-info.sh     # boot-info/: fdt.dtb, the boot headers, props, iomem (kept out of git)
+   devices/mustang/pull-boot-info.sh     # boot-info/: fdt.dtb, gpt-sda-head/-tail.bin, boot heads, props, iomem
    cp devices/mustang/boot-info/fdt.dtb devices/mustang/prebuilt/device-tree.dtb
-   devices/mustang/soc/lga-addrs.py devices/mustang/boot-info/fdt.dtb   # compare with soc/lga.addrs
+   devices/mustang/soc/lga-addrs.py devices/mustang/boot-info/fdt.dtb   # what soc/lga.addrs was generated from
+   python3 devices/mustang/tests/install-tools-test.py devices/mustang/boot-info/gpt-sda-head.bin
    ```
-   and LUN 0's first and last blocks (8 KiB each, dd off /dev/block/sda) for `tools/mustang_install.py`, whose
-   LBA facts are None until then (the tools refuse rather than guess).
+   (`tests/install-tools-test.py` holds the storage constants against LUN 0's real table: all pass, 2026-12-27.)
 3. **Firmware** (never committed): `devices/mustang/pull-firmware.sh` -- its list is the tree's guess, to be
    corrected against the phone (rgx.fw.signed, synaptics.img, aoc.bin, the bcmdhd files).
 

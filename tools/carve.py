@@ -8,13 +8,12 @@ BACKUPDIR is what devices/mustang/tools/backup.py made (gpt-sda-head.bin and gpt
 8 blocks, proven against the phone). GIB is darwin's size in GiB (INSTALL-PLAN.md: 24-32 is a reasonable start).
 
 Nothing here touches the phone. It checks that LUN 0's table is still exactly the one this port was planned on
-(mustang_install.py: the unit's size, the entry count at its LBA, userdata's entry from its first LBA to the last usable
-block -- all None until a phone is read, and carve refuses until then), then runs the kernel tree's
-tools/userdata-carve.py --wipe --entries 64 on a copy of the two files in BACKUPDIR/carve/: the table made longer (the
-same entries of 64; the room is there and zeros, which that tool checks),
-userdata shortened, darwin (APFS container type, a new unique GUID) the last GIB of the unit from a 2 MB boundary as
-entry 35 -- sda35 under Android. Both copies of the table are made with their CRCs, read back and checked as a firmware
-would, and that tool refuses unless exactly those two entries differ.
+(mustang_install.py: the unit's 62,387,200 blocks, 35 entries at LBA 2, userdata entry 35 from LBA 4,597,990 to the last
+usable block 62,387,194 -- read from the phone, 2026-12-27), then runs the kernel tree's tools/userdata-carve.py --wipe
+--entries 64 on a copy of the two files in BACKUPDIR/carve/: the table made longer (35 entries used of 64; the room is
+there and zeros, which that tool checks), userdata shortened, darwin (APFS container type, a new unique GUID) the last
+GIB of the unit from a 2 MB boundary as entry 36 -- sda36 under Android. Both copies of the table are made with their
+CRCs, read back and checked as a firmware would, and that tool refuses unless exactly those two entries differ.
 
 It then checks the result again itself, and writes BACKUPDIR/carve/darwin.json: darwin's entry, GUIDs and LBAs, what
 devices/mustang/tools/darwin-write.py later compares the phone with before it writes anything. Its "protected_blocks"
@@ -25,7 +24,7 @@ is phase 3: it ERASES Android's data, and is the user's decision alone. This scr
 
 --keep-data: Android's data stays. The f2fs on userdata is first shrunk online by Android's own kernel
 (tools/f2fs-shrink, F2FS_IOC_RESIZE_FS; the 9a's userdata is metadata-encrypted, so every f2fs file below is read
-through its dm device, /dev/block/dm-N, never sda34), and the table is then made for the shrunk filesystem: userdata
+through its dm device, /dev/block/dm-N, never sda35), and the table is then made for the shrunk filesystem: userdata
 ends exactly where the f2fs ends, darwin starts at the next 2 MB (a few blocks under GIB). BACKUPDIR also holds
 userdata-meta-before.bin and segment_info-before.txt (from before the shrink) and sb-after.bin (the f2fs's first block
 after it); the kernel tree's userdata-carve.py needs tools/userdata-carve-shrunk.patch. The new table has to be on the
@@ -131,7 +130,7 @@ def main(argv):
             shutil.copyfile(os.path.join(src, f), os.path.join(work, f))
         after = open(os.path.join(src, 'sb-after.bin'), 'rb').read(S.BS)[1024:2048]
         if struct.unpack_from('<I', after, 0)[0] != 0xf2f52010:
-            sys.exit('carve: sb-after.bin is not an f2fs superblock (read it through the dm device, not sda34)')
+            sys.exit('carve: sb-after.bin is not an f2fs superblock (read it through the dm device, not sda35)')
         fs_blocks = struct.unpack_from('<Q', after, 36)[0]
         if 'shrunk' not in open(os.path.join(S.tree(), 'tools', 'userdata-carve.py')).read():
             sys.exit('carve: the kernel tree\'s tools/userdata-carve.py needs devices/mustang/tools/userdata-carve-shrunk.patch')
@@ -156,7 +155,7 @@ def main(argv):
                                                                              before[S.USERDATA_ENTRY - 1]['guid'])),
         ('userdata up to darwin', u['last'] == d['first'] - 1 if not keep else
          u['last'] < d['first'] and d['first'] - u['last'] - 1 < 512 and u['last'] == S.USERDATA_FIRST + fs_blocks - 1),
-        ('darwin entry 35', d['name'] == 'darwin' and str(d['type']).upper() == '7C3457EF-0000-11AA-AA11-00306543ECAC'),
+        ('darwin entry %d' % S.DARWIN_ENTRY, d['name'] == 'darwin' and str(d['type']).upper() == '7C3457EF-0000-11AA-AA11-00306543ECAC'),
         ('darwin the last GiB asked for', (d['first'], d['last']) == (want_first, S.GPT_LAST_USABLE) if not keep else
          d['last'] == S.GPT_LAST_USABLE and d['last'] - d['first'] + 1 > gib * 2**30 // S.BS - 1024),
         ('darwin on a 2 MB boundary', d['first'] % 512 == 0),
@@ -178,10 +177,10 @@ def main(argv):
         json.dump(info, f, indent=2)
         f.write('\n')
     print('\ncarve: checked again here: %s' % ', '.join(('CRCs right', 'both copies the same', '64 entries',
-                                                       'entries 1-33 unchanged',
+                                                       'entries 1-%d unchanged' % (S.USERDATA_ENTRY - 1),
                                                        'userdata ends where darwin begins' if not keep else
                                                        'userdata ends where its shrunk f2fs ends')))
-    print('carve: darwin sda35, LBA %d..%d (%.2f GiB); userdata %d..%d (%.2f GiB)' % (
+    print('carve: darwin sda%d, LBA %d..%d (%.2f GiB); userdata %d..%d (%.2f GiB)' % (S.DARWIN_ENTRY,
         d['first'], d['last'], info['blocks'] * S.BS / 2**30, u['first'], u['last'],
         (u['last'] - u['first'] + 1) * S.BS / 2**30))
     print('carve: %s/darwin.json written (keep it with the backup, out of git: it holds this phone\'s new GUID)' % work)

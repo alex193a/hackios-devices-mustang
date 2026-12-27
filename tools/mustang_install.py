@@ -4,53 +4,39 @@ The tools in the kernel tree (tools/backup-partitions.py, userdata-carve.py, dar
 X5 Pro: their partition lists and darwin's position are that phone's. The Pixel 10 Pro XL's tools in devices/mustang/tools/
 load them and give them this phone's facts instead, so that every check and refusal they make stays the tested one.
 
-THE FACTS ARE HALF READ. No phone has been connected: what is known came out of Google's factory image for mustang,
-build CP3A.261005.005 (read over HTTP ranges from dl.google.com, 2026-12-27, nothing run on a phone) and its December
-OTA (CP4A.261205.008.B3, payload unpacked on the computer):
+The facts below were read from a Pixel 10 Pro XL in Android (root, 2026-12-27; bootloader deepspace-17.4-16433848, slot
+_b, Android 17): LUN 0 (sda) is 499,097,600 sectors of 512 = 62,387,200 blocks of 4096 (238 GiB); its GPT has 35 entries
+at LBA 2 (128 bytes each), usable 6..62,387,194, the backup header at LBA 62,387,199; userdata is entry 35 (sda35) from
+LBA 4,597,990 to 62,387,194 = 57,789,205 blocks (220.4 GiB, the size fastboot also reads: 0x371cb15000 bytes), the last
+partition; userdata_exp.ai (entry 34, 8 GiB) sits just before it -- a partition the earlier Pixels do not have.
+devices/mustang/pull-boot-info.sh pulled the table (gpt-sda-head.bin and gpt-sda-tail.bin, 8 KiB each side), and
+tests/install-tools-test.py holds these constants against it.
 
-- the storage is UFS on Google's own host (google,ufshc at 0x3c400000, the boot device: androidboot.boot_devices
-  names 3c400000.ufs); LUN 0 (sda) carries the system and the data, and the boot chain sits on the LUNs behind it --
-  the same shape as every Pixel since the 6.
-- the bootloader's own image carries a packed partition table (an "FBPT" block in bootloader-mustang-deepspace-17.4-
-  16119390.img) naming LUN 0's 38 partitions, userdata the last of them: persist, klog, misc, frp, protect_f,
-  protect_s, nvram, nvcfg, modem_userdata, trusty_persist, trusty_userdata, metadata, the eleven slotted boot images
-  a and b (boot, init_boot, vendor_boot, vendor_kernel_boot, dtbo, vbmeta, vbmeta_system, vbmeta_vendor, pvmfw,
-  modem), super, ufs_internal, nvdata, bl_data, userdata_exp.ai (a partition the earlier Pixels do not have), and
-  userdata. A rooted phone's report (omamobile's NOTES, community bring-up) calls userdata /dev/sda35 -- whether the
-  FBPT's order is the GPT's, and the last four's numbering, is what the phone's own table says (it is the authority:
-  carve.py checks the real table against these facts before it does anything).
-- the slotted boot images' sizes (the OTA's own manifest, and slot B's partitions as fastboot reads them): boot,
-  vendor_boot and vendor_kernel_boot 0x4000000 (64 MiB) each, init_boot 0x800000 (8 MiB), dtbo 0x1000000 (16 MiB).
-- userdata's size as fastboot reads it: 0x371cb15000 bytes (220.4 GiB).
-
-NOT READ YET, and left None below until a phone is (devices/mustang/pull-boot-info.sh pulls the real first blocks of
-LUN 0, and the tools refuse rather than guess): LUN 0's block count, the GPT's shape (entries, their LBA, the usable
-range), userdata's first LBA and entry number, and darwin's entry. The day they are read, this file's constants are
-filled in and the tools work as the Pixel 9a's did (its tegu_install.py was filled exactly that way).
+carve.py checks the real table against these facts before it does anything.
 """
+
 import importlib.util
 import os
 import sys
 
 BS = 4096
-LUN0_BLOCKS = None                    # to be read from the phone (pull-boot-info.sh): sda's blocks of 4096
-GPT_ENTRIES = None                    # ... the GPT's entry count (the FBPT names 38 partitions on LUN 0)
-GPT_ENTRIES_LBA = None                # ... where the entries start (the Pixel 9a's was 2)
-GPT_FIRST_USABLE = None               # ... the first usable LBA (the Pixel 9a's was 6)
-GPT_LAST_USABLE = None                # ... the last usable one (userdata's own last LBA)
-USERDATA_ENTRY = None                 # ... userdata's entry number (a rooted phone's report says /dev/sda35)
-USERDATA_FIRST = None                 # ... userdata's first LBA
-DARWIN_ENTRY = None                   # sda's next free entry once the table is made longer: to be chosen when the real one is read
-GPT_ENTRIES_AFTER = None              # the table made longer (the Pixel 9a's went 34 -> 64): same day
+LUN0_BLOCKS = 62387200                # sda: blockdev --getsz = 499,097,600 sectors of 512
+GPT_ENTRIES = 35                      # the GPT's entry count
+GPT_ENTRIES_LBA = 2                   # where the entries start (35 x 128 bytes = LBA 2..3)
+GPT_FIRST_USABLE = 6                  # after the 4 blocks the entries may grow into
+GPT_LAST_USABLE = 62387194            # userdata's own last LBA; the backup header is at 62387199
+USERDATA_ENTRY = 35                   # sda35, the last partition
+USERDATA_FIRST = 4597990              # userdata's first LBA: 57,789,205 blocks = 220.4 GiB
+DARWIN_ENTRY = 36                     # sda36: the first free entry once the table is made longer
+GPT_ENTRIES_AFTER = 64                # the table made longer: 64 entries, LBA 2..3 (darwin-write.py reads LBA 1..3)
 UFS_HOST = '3c400000.ufs'             # sysfs: /sys/class/block/sda/device leads through the UFS controller's node
-USERDATA_BYTES = 0x371cb15000         # fastboot getvar partition-size:userdata (the December OTA's phone, 220.4 GiB)
-FBPT_NAMES = [                        # LUN 0's 38 partitions as the bootloader's packed table orders them
-    'persist', 'klog', 'misc', 'frp', 'protect_f', 'protect_s', 'nvram', 'nvcfg', 'modem_userdata',
-    'trusty_persist', 'trusty_userdata', 'metadata', 'boot_a', 'init_boot_a', 'vendor_boot_a',
-    'vendor_kernel_boot_a', 'dtbo_a', 'vbmeta_a', 'vbmeta_system_a', 'vbmeta_vendor_a', 'pvmfw_a', 'modem_a',
-    'boot_b', 'init_boot_b', 'vendor_boot_b', 'vendor_kernel_boot_b', 'dtbo_b', 'vbmeta_b', 'vbmeta_system_b',
-    'vbmeta_vendor_b', 'pvmfw_b', 'modem_b', 'super', 'ufs_internal', 'nvdata', 'bl_data', 'userdata_exp.ai',
-    'userdata',
+USERDATA_BYTES = 0x371cb15000         # fastboot getvar partition-size:userdata: 236,704,583,680 bytes (220.4 GiB)
+GPT_NAMES = [                         # LUN 0's 35 partitions, in the GPT's own order (the phone's table, 2026-12-27)
+    'persist', 'klog', 'misc', 'frp', 'efs', 'efs_backup', 'modem_userdata', 'trusty_persist', 'trusty_userdata',
+    'metadata', 'boot_a', 'init_boot_a', 'vendor_boot_a', 'vendor_kernel_boot_a', 'dtbo_a', 'vbmeta_a',
+    'vbmeta_system_a', 'vbmeta_vendor_a', 'pvmfw_a', 'modem_a', 'boot_b', 'init_boot_b', 'vendor_boot_b',
+    'vendor_kernel_boot_b', 'dtbo_b', 'vbmeta_b', 'vbmeta_system_b', 'vbmeta_vendor_b', 'pvmfw_b', 'modem_b',
+    'super', 'ufs_internal', 'bl_data', 'userdata_exp.ai', 'userdata',
 ]
 
 

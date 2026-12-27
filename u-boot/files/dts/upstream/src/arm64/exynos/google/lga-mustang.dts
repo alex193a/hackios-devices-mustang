@@ -12,17 +12,16 @@
  * (board/samsung/exynos-mobile/hakios_lga.c, hk_lga_setup_fdt: a VeriSilicon DC9x00's layer, read before
  * relocation and put here; a node that finds no layer is made unbindable).
  *
- * Every number is the phone's own, read out of the base device tree of Google's factory image
- * mustang-cp3a.261005.005 (vendor_kernel_boot's DTB[1], "LGA B0") with the mustang MP overlay (dtbo entry 30,
- * board id 0x70506, "MUSTANG MP based on LGA") merged over it (2026-12-27), cross-checked with mainline
- * Linux's arch/arm64/boot/dts/google/lga.dtsi: the eight 2 GiB banks of memory@... (16 GiB), psci { method =
- * "smc" }, the arch timer, and every fixed-address reserved-memory region, carried here one by one. What ABL
- * adds to the tree it hands a kernel (/memory filled in, pkvm_guest_firmware, sec_dram, bl31_dram) is not
- * fixed-address and not here. Compared with the Pixel 9a (zumapro) this file was first written for: every
- * address of every block moved (soc/lga.addrs), the watchdogs are Google's own (hakios_lga.c), and the panel
- * is 1344 x 2992 (the touch controller's goog,display-resolution = <1344 2992>, ten units to a pixel).
+ * Every number is the phone's own: its live /sys/firmware/fdt pulled by pull-boot-info.sh (2026-12-27,
+ * bootloader deepspace-17.4-16433848, Android 17, slot _b) -- the same tree as Google's factory image
+ * mustang-cp3a.261005.005 (vendor_kernel_boot's DTB[1] "LGA B0" + the mustang MP overlay, dtbo entry 30, board
+ * id 0x70506) with ABL's additions (/memory filled in: the eight 2 GiB banks; pkvm_guest_firmware, sec_dram,
+ * bl31_dram), cross-checked with mainline Linux's arch/arm64/boot/dts/google/lga.dtsi. Compared with the Pixel
+ * 9a (zumapro) this file was first written for: every address of every block moved (soc/lga.addrs), the
+ * watchdogs are Google's own (hakios_lga.c), and the panel -- /chosen/display/panel@0 on the live tree says
+ * google-mtea, mode 1344x2992@60:60 -- is 1344 x 2992.
  *
- * Status: written from the Pixel 10 Pro XL's own trees, not yet run on a Pixel 10 Pro XL.
+ * Status: written from the Pixel 10 Pro XL's own tree, not yet run on a Pixel 10 Pro XL.
  */
 
 /dts-v1/;
@@ -101,6 +100,21 @@
 		/* HakiOS: the loader's payload, 64 MiB (cmd/hakios.c PAYLOAD_BASE); clear of every region below */
 		hakios-payload@f0000000 {
 			reg = <0x0 0xf0000000 0x0 0x4000000>;
+			no-map;
+		};
+
+		/* the three ABL adds to the tree it hands a kernel (the live phone's /sys/firmware/fdt, 2026-12-27) */
+		pkvm_guest_firmware@8af00000 {
+			compatible = "linux,pkvm-guest-firmware-memory";
+			reg = <0x0 0x8af00000 0x0 0xb0000>;
+			no-map;
+		};
+		sec_dram@f7000000 {
+			reg = <0x0 0xf7000000 0x0 0x8e00000>;
+			no-map;
+		};
+		bl31_dram@ffe00000 {
+			reg = <0x0 0xffe00000 0x0 0x127000>;
 			no-map;
 		};
 

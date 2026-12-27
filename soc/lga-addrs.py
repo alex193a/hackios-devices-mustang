@@ -8,10 +8,10 @@ driver will need, read out of the phone's tree so that the head of such a driver
 
 Made from the Pixel 9a port's soc/zumapro-addrs.py. The Tensor G5 is Google's own silicon, not Samsung's: almost no
 compatible of zuma or zumapro carries over (only the GIC's arm,gic-v3 and the PSCI/timer nodes are generic), and
-no address is where zuma had it. The tree this was first run on: the base DTB of Google's factory image
-cp3a.261005.005 (vendor_kernel_boot, DTB[1] "LGA B0") with the mustang MP overlay (dtbo entry 30, board id
-0x70506) merged -- pulled apart without a phone, 2026-12-27; a live /sys/firmware/fdt from the phone itself
-(pull-boot-info.sh) gives the same nodes with ABL's additions (/memory filled in, pkvm_guest_firmware, sec_dram,
+no address is where zuma had it. The tree it runs on is the phone's own /sys/firmware/fdt, pulled by
+devices/mustang/pull-boot-info.sh (2026-12-27, bootloader deepspace-17.4-16433848, Android 17): the same
+addresses as the factory image's base DTB (cp3a.261005.005, DTB[1] "LGA B0") with the mustang MP overlay (dtbo
+entry 30, board id 0x70506) merged, plus ABL's own additions (/memory filled in, pkvm_guest_firmware, sec_dram,
 bl31_dram: not fixed-address, so not here).
 
 Every address is read with the #address-cells of the node's parent. Reserved-memory regions are looked up under

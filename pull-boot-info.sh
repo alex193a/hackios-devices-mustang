@@ -42,9 +42,17 @@ cat /proc/iomem > $S/iomem.txt
 dd if=/dev/block/by-name/boot$slot of=$S/boot.head bs=4096 count=2 2>/dev/null
 dd if=/dev/block/by-name/vendor_boot$slot of=$S/vendor_boot.head bs=4096 count=2 2>/dev/null
 dd if=/dev/block/sda of=$S/gpt-sda-head.bin bs=4096 count=8 2>/dev/null
-sz=\$(blockdev --getsz /dev/block/sda 2>/dev/null)
-[ -n \"\$sz\" ] && dd if=/dev/block/sda of=$S/gpt-sda-tail.bin bs=512 skip=\$((sz-64)) count=64 2>/dev/null
 chmod -R a+rX $S\"'" || echo "pull-boot-info.sh: su did not answer: only what the shell can read is pulled"
+# sda's last 8 blocks, the backup GPT: the sector count first, then the dd (separate calls, no quoting to lose)
+sz=$(adb shell "su -c 'blockdev --getsz /dev/block/sda'" 2>/dev/null | tr -d '\r')
+case "$sz" in
+''|*[!0-9]*) echo "pull-boot-info.sh: blockdev --getsz /dev/block/sda said '$sz': no backup GPT pulled" ;;
+*)	blocks=$((sz / 8))
+	if [ "$blocks" -gt 16 ]; then
+		adb shell "su -c 'dd if=/dev/block/sda of=$S/gpt-sda-tail.bin bs=4096 skip=$((blocks - 8)) count=8 2>/dev/null; chmod a+r $S/gpt-sda-tail.bin'" >/dev/null 2>&1 ||
+			echo "pull-boot-info.sh: the backup GPT (sda's last 8 blocks) was not written"
+	fi ;;
+esac
 for f in fdt.dtb bldrlog.txt last_bldrlog.txt iomem.txt boot.head vendor_boot.head gpt-sda-head.bin gpt-sda-tail.bin; do
 	adb pull "$S/$f" "$out/$f" >/dev/null 2>&1 || echo "pull-boot-info.sh: $f: not read"
 done

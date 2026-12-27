@@ -1,10 +1,11 @@
 # Full iOS 27.2 on the Pixel 10 Pro XL: the install plan (kept, and blocked)
 
 Written 2026-12-27, from the Pixel 9a's plan (which was carried out to the end: iOS booting from the Pixel 9a's own
-flash). **Nothing in this document can be done to the phone yet, and nothing has been.** Two things block every
-destructive phase: laguna's UFS host has no driver here (zuma's CAL is not this controller's), so HakiOS cannot read
-the flash at all, and the phone's own GPT has not been read (no phone has been connected: `tools/mustang_install.py`'s
-LBA facts are None and the tools refuse rather than guess). The plan is kept so the shape of it is agreed before a
+flash). **Nothing in this document has been done to the phone; the phone's own table has been read** (2026-12-27,
+`pull-boot-info.sh`: LUN 0's head and tail, the 35-entry GPT), so `tools/mustang_install.py` holds the real facts and
+`carve.py` has checked the real table on the computer. What still blocks every destructive phase is laguna's UFS host:
+no driver here (zuma's CAL is not this controller's), so HakiOS cannot read the flash at all. The phone's bootloader
+is locked (`ro.boot.flash.locked=1`): unlocking erases it. The plan is kept so the shape of it is agreed before a
 single block is written; each phase ends at a point where you decide whether to go on.
 
 ## What changes, in one paragraph
@@ -14,13 +15,14 @@ storage, in a partition of its own (`darwin`) cut from the end of Android's `use
 in Android's data partition.** Android itself (system, vendor, the bootloader, both slots) is not touched, and the
 phone keeps booting Android exactly as now; HakiOS starts only when you `fastboot boot` its image from the computer.
 
-## The facts this rests on (read off the computer, 2026-12-27; the phone's half still to read)
+## The facts this rests on (read off the phone and the computer, 2026-12-27)
 
 | | |
 |---|---|
 | Storage | UFS on Google's own host (google,ufshc at 0x3c400000, behind an SMMUv3); LUN 0 (`sda`) carries the system and the data |
-| LUN 0's partitions | 38, userdata the last of them (the bootloader's own packed table, read out of its factory image): persist, klog, misc, frp, protect_f/s, nvram, nvcfg, modem_userdata, trusty_persist, trusty_userdata, metadata, the slotted boot images, super, ufs_internal, nvdata, bl_data, **userdata_exp.ai** (a partition the earlier Pixels do not have), userdata |
-| `userdata` | `/dev/sda35` by a rooted phone's report; **220.4 GiB** (0x371cb15000, fastboot's own reading); its LBAs not yet read |
+| LUN 0 | 62,387,200 blocks of 4096 (238 GiB, 499,097,600 sectors of 512); GPT at LBA 2, 35 entries, usable 6..62,387,194, backup header at 62,387,199 |
+| LUN 0's partitions | 35, userdata the last of them (the phone's own GPT, 2026-12-27): persist, klog, misc, frp, efs, efs_backup, modem_userdata, trusty_persist, trusty_userdata, metadata, the ten slotted boot images (boot, init_boot, vendor_boot, vendor_kernel_boot, dtbo, vbmeta, vbmeta_system, vbmeta_vendor, pvmfw, modem), super, ufs_internal, bl_data, **userdata_exp.ai** (sda34, 8 GiB: LBA 2,500,838..4,597,989 -- a partition the earlier Pixels do not have), **userdata** (sda35) |
+| `userdata` | `/dev/sda35`, entry 35, LBA **4,597,990..62,387,194** = 57,789,205 blocks = **220.4 GiB** (0x371cb15000, fastboot's own reading too) |
 | Identity/radio partitions | `persist`, `efs`, `efs_backup`, `modem_userdata`, `trusty_persist`, `trusty_userdata`, `mfg_data`, `fips`, `ufs_internal`: never written |
 | Boot chain | The bootloader's own image (deepspace-17.4-16119390) on the LUNs behind sda: never written |
 | The iOS | **27.2 (24B119), iPhone12,1 (n104ap)**: the same as the Pixel 9a's (root volume 141-08279-215.dmg.aea 7.99 GB, OS cryptex 141-10128-227 2.42 GB, App cryptex 141-08824-244 17 MB; DeviceTree.n104ap.im4p) |
@@ -31,9 +33,9 @@ phone keeps booting Android exactly as now; HakiOS starts only when you `fastboo
 |---|---|---|
 | Storage read by HakiOS | U-Boot brought zuma's UFS up with Samsung's CAL; the kernel read the flash through the loader (ufs=2) | **no driver**: Google's own host, another controller; the door to every phase below |
 | iOS's root | from the flash (darwin, ufs=2) | in RAM or over USB until the host has a driver |
-| GPT facts | read off the phone on day one | **None** in `tools/mustang_install.py` until `pull-boot-info.sh` pulls LUN 0's first and last blocks |
+| GPT facts | read off the phone on day one | **read off the phone 2026-12-27** (`tools/mustang_install.py`; `tests/install-tools-test.py` passes); `carve.py` already checks the real table and makes the new one on the computer |
 | The screen iOS draws | 1080 x 2424, the bootloader's splash | 1344 x 2992 (the iPhone 11's 828 x 1792 at @2x scaled, as the 9a's was); the framebuffer itself a runtime discovery (the DC9x00's layer) |
-| userdata's neighbours | userdata the last of 34 | **userdata_exp.ai** sits beside it (the last of 38): the carve's checks take it in |
+| userdata's neighbours | userdata the last of 34 | **userdata_exp.ai** (sda34, 8 GiB) sits just before it: the carve's checks take it in (entries 1-34 unchanged, userdata ends where darwin begins) |
 | U-Boot's UFS writes | allowed only inside darwin from block 4194304 | nothing: no driver, nothing to allow |
 
 ## Phase 0: back up (you, then the tools; nothing written to the phone)
@@ -53,11 +55,12 @@ boot device, so ABL has had it up, and whether it leaves it up is the first line
 left-up host (tegu's `hakios_zuma_ufs.c` adopted one for its writes), or bring it up from cold -- Google's own
 sequence, read out of its kernel. Read only first: LUN 0's GPT, the blocks hashed in Android and in U-Boot compared.
 
-## Phase 2: the tools (the phone's half of the facts)
+## Phase 2: the tools (done 2026-12-27)
 
-`tools/mustang_install.py` holds this phone's facts; `backup.py`, `carve.py` and `darwin-write.py` are the Pixel 9a's
-with them. The day `pull-boot-info.sh` pulls LUN 0's first and last blocks, the constants are filled, and
-`tests/install-tools-test.py` runs on the real table as the 9a's did on its own.
+`tools/mustang_install.py` holds this phone's facts (read by `pull-boot-info.sh`); `backup.py`, `carve.py` and
+`darwin-write.py` are the Pixel 9a's with them. `tests/install-tools-test.py` passes on the real table, and
+`carve.py` checked it and made the new one on the computer (nothing written): with 32 GiB, darwin sda36
+53,998,080..62,387,194 and userdata 4,597,990..53,998,079 (188.45 GiB).
 
 ## Phase 3: the partition (the one destructive step, your decision)
 

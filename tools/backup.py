@@ -12,13 +12,14 @@ What is copied (names from /dev/block/by-name; one the phone does not have is sk
 Pixel 10 Pro XL's (its bootloader's packed partition table and a community report of /dev/block/by-name, 2026-12-27 --
 no phone has been read yet; a name of the Pixel 9a's list that this phone does not have is skipped and said):
   what decides whether it boots   boot, init_boot, vendor_boot, vendor_kernel_boot, dtbo, vbmeta, vbmeta_system,
-                                  vbmeta_vendor, pvmfw (both slots); misc, frp; devinfo, pinfo, blenv
+                                  vbmeta_vendor, pvmfw (both slots); misc, frp; devinfo, pinfo, blenv, rdbl (LUN 3)
   THIS phone's identity and radio persist, efs, efs_backup, modem_userdata, trusty_persist, trusty_userdata, mfg_data,
                                   and the small ones nothing documents: ufs_internal
   the partition tables            the first and last 8 blocks of each LUN (sda ... sdd): what the carve changes on sda
-  with --with-bootchain           the SoC's boot chain on the LUNs behind sda, both slots: abl, bl31, tzsw, gsa_fw,
-                                  gsa_bl1, dram_init_0..9, dram_phy, dram_train, cpm, dbc, dbl, cap, gc, gdmc, rdbl
-                                  (the Pixel 10 family's list: no bl1/bl2/pbl/gcf/ldfw/fips on this phone)
+  with --with-bootchain           the SoC's boot chain on the LUNs behind sda, both slots (sdb slot A, sdc slot B):
+                                  dbl, gsa_bl1, gc, dbc, dram_train, dram_init_0..9, dram_phy, bl31, tzsw, abl, cpm,
+                                  gdmc, dpm, cap, gsa_fw -- the Pixel 10 family's list, read off the phone's
+                                  /dev/block/by-name (2026-12-27; no bl1/bl2/pbl/gcf/ldfw/fips on this phone)
 Never copied: userdata, super, metadata, modem_a/b, userdata_exp.ai (Android's, made again by fastboot -w or in the
 factory image).
 
@@ -32,14 +33,15 @@ import sys
 import mustang_install
 
 BOOT = [p + s for p in ('boot', 'init_boot', 'vendor_boot', 'vendor_kernel_boot', 'dtbo', 'vbmeta', 'vbmeta_system',
-                        'vbmeta_vendor', 'pvmfw') for s in ('_a', '_b')] + ['misc', 'frp', 'devinfo', 'pinfo', 'blenv']
+                        'vbmeta_vendor', 'pvmfw') for s in ('_a', '_b')] + ['misc', 'frp', 'devinfo', 'pinfo', 'blenv',
+                                                                              'rdbl']
 IDENTITY = ['persist', 'efs', 'efs_backup', 'modem_userdata', 'trusty_persist', 'trusty_userdata', 'mfg_data',
             'ufs_internal']
-BOOTCHAIN = [p + s for s in ('_a', '_b') for p in ('abl', 'bl31', 'tzsw', 'gsa_fw', 'gsa_bl1', 'dram_init_0',
+BOOTCHAIN = [p + s for s in ('_a', '_b') for p in ('dbl', 'gsa_bl1', 'gc', 'dbc', 'dram_train', 'dram_init_0',
                                                     'dram_init_1', 'dram_init_2', 'dram_init_3', 'dram_init_4',
                                                     'dram_init_5', 'dram_init_6', 'dram_init_7', 'dram_init_8',
-                                                    'dram_init_9', 'dram_phy', 'dram_train', 'cpm', 'dbc', 'dbl', 'cap',
-                                                    'gc', 'gdmc', 'rdbl')]
+                                                    'dram_init_9', 'dram_phy', 'bl31', 'tzsw', 'abl', 'cpm', 'gdmc',
+                                                    'dpm', 'cap', 'gsa_fw')]
 
 
 def main(argv=None):
