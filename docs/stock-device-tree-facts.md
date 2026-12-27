@@ -46,8 +46,9 @@ scion-kernel).
 `mtea` beside the Pixel 10's `flea` (1080 x 2424) and `fleb` (from Google's `panel-gs-bmea.c`, which holds the
 MTEA facts beside BZEA): timings 88/24/44 and 12/4/22, DSC 672 x 34 in two slices, 128 bpp, DSI 1368/1346
 Mbps, 4 lanes, brightness 492..13418 normal and 13419..16383 HBM (late), sleep/wake. Its 60/120 Hz switch in
-Google's driver is a long B0/B9/BD feature sequence, not the simple commands the lga driver sends, so no rate
-is sent for mtea yet.
+Google's driver is a long B0/B9/BD feature sequence (`bmea_set_panel_feat`); the lga driver now sends the DVT1
+and later sequence transcribed from `panel-gs-bmea.c` (unlock, TE setting, early exit, frequency, update, lock),
+and refuses the prototypes.
 
 ## Memory and storage
 

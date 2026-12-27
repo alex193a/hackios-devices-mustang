@@ -490,7 +490,7 @@ index 4b2bf6d..b35dd03 100644
  
  struct lga_cam_state {
 diff --git a/drivers/display/panel/lga/hakios.gs_panels.h b/drivers/display/panel/lga/hakios.gs_panels.h
-index c51b14c..65b4dd1 100644
+index c51b14c..1c923f3 100644
 --- a/drivers/display/panel/lga/hakios.gs_panels.h
 +++ b/drivers/display/panel/lga/hakios.gs_panels.h
 @@ -23,6 +23,7 @@
@@ -511,12 +511,81 @@ index c51b14c..65b4dd1 100644
 + * Which panel a phone carries is in its device tree (frankel's lga-frankel-display.dtsi lists flea and fleb, with DSI
 + * at 756 Mbps; mustang's Pixel 10 Pro XL tree lists google,gs-mtea, 1344 x 2992, DSI at 1368 Mbps), chosen by the boot
 + * loader; which a given phone has is read from the panel (hakios.lga_panel.h: lga_panel_kind_of_pps). The mtea's rate
-+ * change is a long feature sequence in Google's driver, not one of the few commands this driver sends: it stays at the
-+ * rate the boot loader left (hz_60/hz_120 empty).
++ * change is a long B0/B9/BD feature sequence in Google's driver (bmea_set_panel_feat); its 60 and 120 Hz commands are
++ * transcribed for DVT1 and after in the long sequences here (the prototypes get no rate; hz_60/hz_120 stay empty).
   * The struct and its layout are Scion's; the numbers are Google's. Plain C, no kernel header (tools/arch-layers.conf: a
   * codec, exercised by tools/lga_panel_test.c).
   */
-@@ -108,7 +111,8 @@ struct gs_panel_fact {
+@@ -85,6 +88,60 @@ struct gs_panel_seq {
+ 	struct gs_panel_cmd cmd[GS_PANEL_SEQ_CMDS];
+ };
+ 
++/* the mtea's long rate change (Google's bmea_set_panel_feat, DVT1 and after): commands longer than three bytes, more of
++ * them. Bytes as the short sequence: the DCS command and its parameters */
++#define GS_PANEL_LONG_BYTES     8
++#define GS_PANEL_LONG_CMDS      12
++struct gs_panel_cmd_long {
++	uint8_t len;
++	uint8_t bytes[GS_PANEL_LONG_BYTES];
++	uint16_t wait_ms;
++};
++struct gs_panel_seq_long {
++	uint8_t count;
++	struct gs_panel_cmd_long cmd[GS_PANEL_LONG_CMDS];
++};
++
++/* Google's bmea_set_panel_feat() for a non-VRR 60 Hz (or 120 Hz) mtea at DVT1 and after, normal brightness, PWM high
++ * and manual frame insertion off: unlock, the TE setting for that rate's early-exit state, early exit, the frequency,
++ * panel update, lock. The first five and the last two of the rate's fields are as in the short sequences above */
++#define LG(cmd, ...) { (uint8_t)(2 + (int)sizeof((uint8_t[]){ __VA_ARGS__ })), { cmd, __VA_ARGS__ }, 0 }
++static const struct gs_panel_seq_long mtea_hz_60_long = {
++	GS_PANEL_LONG_CMDS,
++	{
++		{ 3, { 0xF0, 0x5A, 0x5A }, 0 },                 /* unlock */
++		{ 2, { 0xB9, 0x04 }, 0 },                       /* changeable TE */
++		{ 4, { 0xB0, 0x00, 0x08, 0xB9 }, 0 },           /* TE width */
++		{ 4, { 0xB9, 0xBA, 0xE3, 0x02 }, 0 },           /* DVT and after */
++		{ 4, { 0xB0, 0x00, 0x91, 0xB9 }, 0 },           /* TE sync setting */
++		{ 2, { 0xB9, 0x00 }, 0 },
++		{ 4, { 0xB0, 0x00, 0x03, 0xBD }, 0 },           /* early exit off */
++		{ 2, { 0xBD, 0x66 }, 0 },
++		{ 2, { 0xBD, 0x01 }, 0 },                       /* manual frequency */
++		{ 2, { 0x83, 0x01 }, 0 },                       /* 60 Hz */
++		{ 2, { 0xF7, 0x2F }, 0 },                       /* panel update */
++		{ 3, { 0xF0, 0xA5, 0xA5 }, 0 },                 /* lock */
++	}
++};
++static const struct gs_panel_seq_long mtea_hz_120_long = {
++	GS_PANEL_LONG_CMDS,
++	{
++		{ 3, { 0xF0, 0x5A, 0x5A }, 0 },
++		{ 2, { 0xB9, 0x29 }, 0 },                       /* fixed TE */
++		{ 4, { 0xB0, 0x00, 0x08, 0xB9 }, 0 },
++		{ 7, { 0xB9, 0xBA, 0xE3, 0x02, 0xBA, 0xE3, 0x02 }, 0 },
++		{ 4, { 0xB0, 0x00, 0x91, 0xB9 }, 0 },
++		{ 2, { 0xB9, 0x00 }, 0 },
++		{ 4, { 0xB0, 0x00, 0x03, 0xBD }, 0 },           /* early exit on */
++		{ 2, { 0xBD, 0x65 }, 0 },
++		{ 2, { 0xBD, 0x01 }, 0 },
++		{ 2, { 0x83, 0x00 }, 0 },                       /* 120 Hz */
++		{ 2, { 0xF7, 0x2F }, 0 },
++		{ 3, { 0xF0, 0xA5, 0xA5 }, 0 },
++	}
++};
++#undef LG
++
+ #define GS_REV_NONE             0xFE    /* no revision (hz_more_rev: every revision's rate is set by hz_60/hz_120 alone) */
+ 
+ struct gs_panel_fact {
+@@ -101,6 +158,7 @@ struct gs_panel_fact {
+ 	struct gs_panel_brightness late;        /* the first configuration: Google's driver takes it for MP phones */
+ 	struct gs_panel_brightness early;       /* the prototypes' (flea: below EVT1; fleb: PROTO1 and PROTO1.1 only) */
+ 	struct gs_panel_seq hz_60, hz_120;      /* the panel told its refresh rate */
++	const struct gs_panel_seq_long *hz_60_long, *hz_120_long;       /* the mtea's long rate sequences: DVT1 and after */
+ 	uint8_t hz_more_rev;            /* the revision Google's driver sends more to with a rate (a long table of its own):
+ 	                                 * a rate is not set on it here. GS_REV_NONE: no such revision */
+ 	struct gs_panel_seq off, on;            /* display off and sleep in; sleep out and display on */
+@@ -108,7 +166,8 @@ struct gs_panel_fact {
  
  #define GS_PANEL_FLEA   0
  #define GS_PANEL_FLEB   1
@@ -526,7 +595,7 @@ index c51b14c..65b4dd1 100644
  
  static const struct gs_panel_fact gs_panels[GS_PANEL_COUNT] = {
  	[GS_PANEL_FLEA] = {
-@@ -159,6 +163,31 @@ static const struct gs_panel_fact gs_panels[GS_PANEL_COUNT] = {
+@@ -159,6 +218,34 @@ static const struct gs_panel_fact gs_panels[GS_PANEL_COUNT] = {
  		.off = { 2, { { 1, { 0x28 }, 100 }, { 1, { 0x10 }, 120 } } },
  		.on = { 2, { { 1, { 0x11 }, 120 }, { 1, { 0x29 }, 0 } } },
  	},
@@ -546,9 +615,12 @@ index c51b14c..65b4dd1 100644
 +		/* the prototypes: PROTO1's 702-13084 and PROTO1.1's 512-13084; the narrower range is kept here */
 +		.early = { .dbv_min = 702, .dbv_max = 13084, .hbm_min = 13085, .hbm_max = 16383,
 +		           .nits_min = 2, .nits_max = 1250, .hbm_nits_max = 2050, .dbv_140_nits = 4837 },
-+		/* bmea_change_frequency() is a long B0/B9/BD feature sequence (bmea_set_panel_feat): no rate is sent here */
++		/* bmea_change_frequency() is a long B0/B9/BD feature sequence (bmea_set_panel_feat); only DVT1 and after
++		 * (and an unread revision, taken as the latest) has it here; the prototypes get no rate */
 +		.hz_60 = { 0, { { 0, { 0 }, 0 } } },
 +		.hz_120 = { 0, { { 0, { 0 }, 0 } } },
++		.hz_60_long = &mtea_hz_60_long,
++		.hz_120_long = &mtea_hz_120_long,
 +		.hz_more_rev = GS_REV_NONE,
 +		/* bmea_disable(): display off and 20 ms, then sleep in and 100 ms; the init list's sleep out and 120 ms, then
 +		 * display on */
@@ -559,7 +631,7 @@ index c51b14c..65b4dd1 100644
  
  #endif /* HAKIOS_GS_PANELS_H */
 diff --git a/drivers/display/panel/lga/hakios.lga_panel.c b/drivers/display/panel/lga/hakios.lga_panel.c
-index c61057d..e77ece6 100644
+index c61057d..8559b06 100644
 --- a/drivers/display/panel/lga/hakios.lga_panel.c
 +++ b/drivers/display/panel/lga/hakios.lga_panel.c
 @@ -23,7 +23,7 @@
@@ -580,7 +652,30 @@ index c61057d..e77ece6 100644
  }
  
  /* held: the lock. DCS 0x51 with a DBV the range allows */
-@@ -248,8 +248,8 @@ ask(void)
+@@ -97,7 +97,12 @@ send_hz(uint32_t hz)
+ {
+ 	const struct gs_panel_seq *seq = lga_panel_hz_seq(kind, rev, hz);
+ 
+-	return seq != NULL ? lga_dsi_send_seq(seq) : ENOTSUP;
++	if (seq != NULL) {
++		return lga_dsi_send_seq(seq);
++	}
++	const struct gs_panel_seq_long *l = lga_panel_hz_long_seq(kind, rev, hz);
++
++	return l != NULL ? lga_dsi_send_seq_long(l) : ENOTSUP;
+ }
+ 
+ /* iOS's brightness (hakios.backlight.cpp). A level set while the panel sleeps is the one it wakes with. */
+@@ -136,7 +141,7 @@ panel_set_hz(void *ctx __unused, uint32_t hz)
+ 	int error;
+ 
+ 	lck_mtx_lock(&lga_panel_mtx);
+-	if (lga_panel_hz_seq(kind, rev, hz) == NULL) {
++	if (lga_panel_hz_seq(kind, rev, hz) == NULL && lga_panel_hz_long_seq(kind, rev, hz) == NULL) {
+ 		error = ENOTSUP;
+ 	} else if (!awake) {
+ 		error = 0;                      /* sent when it wakes */
+@@ -248,8 +253,8 @@ ask(void)
  static void
  take(void)
  {
@@ -591,7 +686,7 @@ index c61057d..e77ece6 100644
  		say("lga_panel: another panel driver holds the brightness\n");
  	} else if (start_level >= 0) {
  		(void)panel_set(start_level > 255 ? 255 : start_level);
-@@ -291,8 +291,8 @@ lga_panel_init(void)
+@@ -291,8 +296,8 @@ lga_panel_init(void)
  	if (mode == 0 || (!elsewhere && !lga_board_is_phone())) {
  		return;
  	}
@@ -603,34 +698,177 @@ index c61057d..e77ece6 100644
  	if (PE_parse_boot_argn("lga_panel_brightness", &level, sizeof(level))) {
  		start_level = (int)level;
 diff --git a/drivers/display/panel/lga/hakios.lga_panel.h b/drivers/display/panel/lga/hakios.lga_panel.h
-index 274d6ab..e61428f 100644
+index 274d6ab..f0a955b 100644
 --- a/drivers/display/panel/lga/hakios.lga_panel.h
 +++ b/drivers/display/panel/lga/hakios.lga_panel.h
-@@ -272,9 +272,10 @@ lga_cri_reply_is_long(uint32_t hdr)
+@@ -270,11 +270,42 @@ lga_cri_reply_is_long(uint32_t hdr)
+ 	return dt == 0x1C || dt == 0x1A;
+ }
  
++/* a command of mtea's long rate sequence, by its exact bytes: the 0xB0 page selects, the TE width settings and the
++ * early-exit select */
++static inline bool
++lga_panel_may_send_long(const uint8_t *b, uint32_t len)
++{
++	static const struct { uint8_t len; uint8_t b[GS_PANEL_LONG_BYTES]; } ok[] = {
++		{ 4, { 0xB0, 0x00, 0x08, 0xB9 } },
++		{ 4, { 0xB0, 0x00, 0x91, 0xB9 } },
++		{ 4, { 0xB0, 0x00, 0x03, 0xBD } },
++		{ 4, { 0xB9, 0xBA, 0xE3, 0x02 } },
++		{ 7, { 0xB9, 0xBA, 0xE3, 0x02, 0xBA, 0xE3, 0x02 } },
++	};
++	if (len < 4 || len > GS_PANEL_LONG_BYTES) {
++		return false;
++	}
++	for (unsigned i = 0; i < sizeof(ok) / sizeof(ok[0]); i++) {
++		if (ok[i].len == len) {
++			bool same = true;
++			for (uint32_t j = 0; j < len; j++) {
++				same = same && ok[i].b[j] == b[j];
++			}
++			if (same) {
++				return true;
++			}
++		}
++	}
++	return false;
++}
++
  /*
   * Every DCS command this driver may send, by its bytes: the brightness (0x51 and two bytes), display off (0x28) and on
 - * (0x29), sleep in (0x10) and out (0x11), the empty command (0x00), and the two panels' refresh-rate commands exactly as
 - * hakios.gs_panels.h has them (flea: 0xF0 0x5A 0x5A, 0x83 with 0x08 or 0x00, 0xF7 0x2F, 0xF0 0xA5 0xA5; fleb: 0x2F with
 - * 0x02 or 0x00). A command that is not one of these is not sent, whatever asks.
-+ * (0x29), sleep in (0x10) and out (0x11), the empty command (0x00), and the two frankel panels' refresh-rate commands
++ * (0x29), sleep in (0x10) and out (0x11), the empty command (0x00), the two frankel panels' refresh-rate commands
 + * exactly as hakios.gs_panels.h has them (flea: 0xF0 0x5A 0x5A, 0x83 with 0x08 or 0x00, 0xF7 0x2F, 0xF0 0xA5 0xA5; fleb:
-+ * 0x2F with 0x02 or 0x00). Mustang's mtea has no rate command here. A command that is not one of these is not sent,
++ * 0x2F with 0x02 or 0x00), and mustang mtea's long DVT1+ rate sequence (0xB9 with 0x04 or 0x29, 0xBD with 0x65, 0x66 or
++ * 0x01, 0x83 with 0x01 or 0x00, and the long B0/B9 commands of mtea). A command that is not one of these is not sent,
 + * whatever asks.
   */
  static inline bool
  lga_panel_may_send(const uint8_t *b, uint32_t len)
-@@ -341,7 +342,9 @@ lga_panel_hz_seq(int kind, uint8_t rev, uint32_t hz)
+@@ -286,12 +317,19 @@ lga_panel_may_send(const uint8_t *b, uint32_t len)
+ 		return b[0] == 0x28 || b[0] == 0x29 || b[0] == 0x10 || b[0] == 0x11 || b[0] == 0x00;
+ 	}
+ 	if (len == 2) {
+-		return (b[0] == 0x83 && (b[1] == 0x08 || b[1] == 0x00)) || (b[0] == 0xF7 && b[1] == 0x2F) ||
++		if ((b[0] == 0x83 && (b[1] == 0x08 || b[1] == 0x00 || b[1] == 0x01)) || (b[0] == 0xB9 && (b[1] == 0x04 || b[1] == 0x29 || b[1] == 0x00)) ||
++		    (b[0] == 0xBD && (b[1] == 0x65 || b[1] == 0x66 || b[1] == 0x01))) {
++			return true;
++		}
++		return (b[0] == 0xF7 && b[1] == 0x2F) ||
+ 		       (b[0] == 0x2F && (b[1] == 0x02 || b[1] == 0x00));
+ 	}
+ 	if (len == 3) {
+ 		return b[0] == GS_DCS_SET_BRIGHTNESS || (b[0] == 0xF0 && ((b[1] == 0x5A && b[2] == 0x5A) || (b[1] == 0xA5 && b[2] == 0xA5)));
+ 	}
++	if (len >= 4) {
++		return lga_panel_may_send_long(b, len);
++	}
+ 	return false;
+ }
+ 
+@@ -341,7 +379,28 @@ lga_panel_hz_seq(int kind, uint8_t rev, uint32_t hz)
  	if (gs_panels[kind].hz_more_rev != GS_REV_NONE && (rev == gs_panels[kind].hz_more_rev || rev == GS_REV_UNKNOWN)) {
  		return 0;
  	}
 -	return hz == 60 ? &gs_panels[kind].hz_60 : &gs_panels[kind].hz_120;
 +	const struct gs_panel_seq *seq = hz == 60 ? &gs_panels[kind].hz_60 : &gs_panels[kind].hz_120;
 +
-+	return seq->count == 0 ? 0 : seq;       /* mtea: no rate command in this driver (gs_panels.h) */
++	return seq->count == 0 ? 0 : seq;       /* mtea: its rate is the long sequence, lga_panel_hz_long_seq() */
++}
++
++/* the long commands that put an mtea at 60 or 120 Hz: DVT1 and after (an unread revision is taken as the latest); the
++ * prototypes get none here */
++static inline const struct gs_panel_seq_long *
++lga_panel_hz_long_seq(int kind, uint8_t rev, uint32_t hz)
++{
++	if (kind != GS_PANEL_MTEA || (hz != 60 && hz != 120)) {
++		return 0;
++	}
++	if (!lga_panel_hz_fits(kind, hz)) {
++		return 0;
++	}
++	if (rev != GS_REV_UNKNOWN && rev < GS_REV_DVT1) {
++		return 0;
++	}
++	const struct gs_panel_seq_long *seq = hz == 60 ? gs_panels[kind].hz_60_long : gs_panels[kind].hz_120_long;
++
++	return seq != 0 && seq->count != 0 ? seq : 0;
  }
  
  /* the commands that put a panel to sleep or wake it. They are the standard ones on both panels and differ only in the
+@@ -369,4 +428,19 @@ lga_panel_seq_ok(const struct gs_panel_seq *seq)
+ 	return true;
+ }
+ 
++static inline bool
++lga_panel_long_seq_ok(const struct gs_panel_seq_long *seq)
++{
++	if (seq == 0 || seq->count == 0 || seq->count > GS_PANEL_LONG_CMDS) {
++		return false;
++	}
++	for (uint32_t i = 0; i < seq->count; i++) {
++		if (seq->cmd[i].len == 0 || seq->cmd[i].len > GS_PANEL_LONG_BYTES ||
++		    !lga_panel_may_send(seq->cmd[i].bytes, seq->cmd[i].len)) {
++			return false;
++		}
++	}
++	return true;
++}
++
+ #endif /* HAKIOS_LGA_PANEL_H */
+diff --git a/drivers/display/panel/lga/hakios.lga_panel_dsi.c b/drivers/display/panel/lga/hakios.lga_panel_dsi.c
+index 98f8a6d..8486f1b 100644
+--- a/drivers/display/panel/lga/hakios.lga_panel_dsi.c
++++ b/drivers/display/panel/lga/hakios.lga_panel_dsi.c
+@@ -19,7 +19,7 @@
+ 
+ #define CRI_TIMEOUT_US          25000
+ #define READ_TIMEOUT_US         50000
+-#define CRI_WORDS               1       /* the longest command sent is three bytes: one payload word */
++#define CRI_WORDS               2       /* the longest command sent is seven bytes: two payload words */
+ 
+ static vm_offset_t dsi;
+ 
+@@ -164,3 +164,25 @@ lga_dsi_send_seq(const struct gs_panel_seq *seq)
+ 	}
+ 	return 0;
+ }
++
++int
++lga_dsi_send_seq_long(const struct gs_panel_seq_long *seq)
++{
++	int error;
++
++	if (!lga_panel_long_seq_ok(seq)) {
++		return EPERM;
++	}
++	for (uint32_t i = 0; i < seq->count; i++) {
++		error = lga_dsi_send(seq->cmd[i].bytes, seq->cmd[i].len);
++		if (error != 0) {
++			say("lga_panel: command %x, %u of %u of a sequence: not sent (%d); the rest is not\n", seq->cmd[i].bytes[0],
++			    i + 1, seq->count, error);
++			return error;
++		}
++		if (seq->cmd[i].wait_ms != 0) {
++			delay_for_interval(seq->cmd[i].wait_ms, NSEC_PER_MSEC);
++		}
++	}
++	return 0;
++}
+diff --git a/drivers/display/panel/lga/hakios.lga_panel_internal.h b/drivers/display/panel/lga/hakios.lga_panel_internal.h
+index a6ce376..2772f87 100644
+--- a/drivers/display/panel/lga/hakios.lga_panel_internal.h
++++ b/drivers/display/panel/lga/hakios.lga_panel_internal.h
+@@ -21,5 +21,7 @@ int lga_dsi_send(const uint8_t *bytes, uint32_t len);
+ /* a sequence, each command's wait after it; stops at the first that is not sent. EPERM for a sequence that is not whole
+  * or has a command off the list: nothing of it is sent then */
+ int lga_dsi_send_seq(const struct gs_panel_seq *seq);
++/* the same for the mtea's long rate sequences */
++int lga_dsi_send_seq_long(const struct gs_panel_seq_long *seq);
+ 
+ #endif /* HAKIOS_LGA_PANEL_INTERNAL_H */
 diff --git a/drivers/input/conf b/drivers/input/conf
 index 2a4c6dc..477bf17 100644
 --- a/drivers/input/conf
@@ -969,7 +1207,7 @@ index 82f4bfc..79297ab 100755
 +mistake hakios.lga_cam_parts.h 'S(GPIO4, 1000), S(OIS, 0)' 'S(OIS, 0), S(GPIO4, 1000)' "the Pixel 10 Pro XL's main OIS and GPIO4 the other way round"
  echo "lga-cam-test: $n mistakes, all caught"
 diff --git a/tools/lga-panel-test.sh b/tools/lga-panel-test.sh
-index 9b17d0e..84c452a 100755
+index 9b17d0e..805520f 100755
 --- a/tools/lga-panel-test.sh
 +++ b/tools/lga-panel-test.sh
 @@ -63,7 +63,7 @@ mistake hakios.gs_panels.h '.off = { 2, { { 1, { 0x28 }, 0 }, { 1, { 0x10 }, 120
@@ -981,6 +1219,25 @@ index 9b17d0e..84c452a 100755
  mistake hakios.lga_panel.h '(hz != 60 && hz != 120) || !lga_panel_hz_fits(kind, hz)) {' '(hz < 60 || hz > 120) || !lga_panel_hz_fits(kind, hz)) {' "a rate between the two taken for one of them"
  mistake hakios.lga_panel.h '	if (kind < 0 || kind >= GS_PANEL_COUNT) {
  		return false;
+@@ -96,7 +96,7 @@ mistake hakios.lga_panel.h 'const struct gs_panel_fact *p = &gs_panels[(kind >=
+ mistake hakios.lga_panel.h 'return b[0] == 0x28 || b[0] == 0x29 || b[0] == 0x10 || b[0] == 0x11 || b[0] == 0x00;' 'return b[0] == 0x28 || b[0] == 0x29 || b[0] == 0x10 || b[0] == 0x11 || b[0] == 0x00 || b[0] == 0x01;' "a software reset on the list"
+ mistake hakios.lga_panel.h 'return b[0] == 0x28 || b[0] == 0x29 || b[0] == 0x10 || b[0] == 0x11 || b[0] == 0x00;' 'return true;' "every one-byte command on the list"
+ mistake hakios.lga_panel.h 'return b[0] == 0x28 || b[0] == 0x29 || b[0] == 0x10 || b[0] == 0x11 || b[0] == 0x00;' 'return b[0] == 0x28 || b[0] == 0x29 || b[0] == 0x10 || b[0] == 0x00;' "sleep out not on the list"
+-mistake hakios.lga_panel.h '(b[0] == 0x83 && (b[1] == 0x08 || b[1] == 0x00))' '(b[0] == 0x83)' "0x83 with any value on the list"
++mistake hakios.lga_panel.h '(b[0] == 0x83 && (b[1] == 0x08 || b[1] == 0x00 || b[1] == 0x01))' '(b[0] == 0x83)' "0x83 with any value on the list"
+ mistake hakios.lga_panel.h '(b[0] == 0xF7 && b[1] == 0x2F)' '(b[0] == 0xF7)' "0xF7 with any value on the list"
+ mistake hakios.lga_panel.h '(b[0] == 0x2F && (b[1] == 0x02 || b[1] == 0x00));' '(b[0] == 0x2F && (b[1] == 0x02 || b[1] <= 0x01));' "fleb's 0x2F with a value Google's driver does not send"
+ mistake hakios.lga_panel.h '(b[0] == 0x2F && (b[1] == 0x02 || b[1] == 0x00));' '(b[0] == 0x2F && (b[1] == 0x02));' "fleb's 120 Hz not on the list"
+@@ -127,4 +127,9 @@ mistake hakios.lga_panel.h '	if (len == 2) {
+ 		*hdr = lga_cri_short' '	if (len == 2 || len == 3) {
+ 		*hdr = lga_cri_short' "a three-byte command cut to a short packet"
+ mistake hakios.lga_panel.h 'if (bytes == 0 || len == 0 || len > 0xFFFF) {' 'if (bytes == 0 || len > 0xFFFF) {' "an empty command sent"
++mistake hakios.gs_panels.h '{ 2, { 0x83, 0x01 }, 0 }' '{ 2, { 0x83, 0x00 }, 0 }' "mtea told 120 Hz for 60"
++mistake hakios.gs_panels.h '{ 2, { 0xBD, 0x66 }, 0 }' '{ 2, { 0xBD, 0x65 }, 0 }' "mtea 60 with early exit on"
++mistake hakios.gs_panels.h '{ 4, { 0xB9, 0xBA, 0xE3, 0x02 }, 0 }' '{ 4, { 0xB9, 0xBA, 0xE3, 0x03 }, 0 }' "mtea TE width wrong"
++mistake hakios.lga_panel.h 'if (rev != GS_REV_UNKNOWN && rev < GS_REV_DVT1) {' 'if (rev < 1 && rev != 0) {' "a mtea prototype given a rate"
++mistake hakios.lga_panel.h 'return lga_panel_may_send_long(b, len);' 'return true;' "any long command on the list"
+ echo "lga-panel-test: $n mistakes, all caught"
 diff --git a/tools/lga_aoc_kernel.h b/tools/lga_aoc_kernel.h
 index 722ea8c..f93811e 100644
 --- a/tools/lga_aoc_kernel.h
@@ -1302,7 +1559,7 @@ index 218827e..05b3bb6 100644
  	CHECK(IS(cpm_cam_pad(&c, 8, true, POLLS), "the CPM's mailbox has not been started") && k.requests == 0, "nothing set before the start");
  	CHECK(cpm_start(&c, POLLS) == NULL, "started");
 diff --git a/tools/lga_panel_test.c b/tools/lga_panel_test.c
-index 381e1a6..9430995 100644
+index 381e1a6..0e9f2f2 100644
 --- a/tools/lga_panel_test.c
 +++ b/tools/lga_panel_test.c
 @@ -19,25 +19,32 @@ static int fails, checks;
@@ -1378,20 +1635,40 @@ index 381e1a6..9430995 100644
  	r[0] = 0x04; r[1] = 0xC9;
  	CHECK(lga_panel_dbv_of_reply(r) == 1225);
  	for (uint32_t d = 0; d < 4096; d++) {
-@@ -193,6 +210,12 @@ rates(void)
+@@ -193,6 +210,32 @@ rates(void)
  		CHECK(lga_panel_hz_seq(GS_PANEL_FLEA, revs[i], 60) != 0 && lga_panel_hz_seq(GS_PANEL_FLEA, revs[i], 120) != 0);
  	}
  	CHECK(gs_panels[GS_PANEL_FLEA].hz_more_rev == GS_REV_NONE && gs_panels[GS_PANEL_FLEB].hz_more_rev == GS_REV_EVT1_1);
 +	CHECK(gs_panels[GS_PANEL_MTEA].hz_more_rev == GS_REV_NONE);
-+	/* mtea's driver changes rate with a long feature sequence this driver does not send: never a rate */
++	/* mtea: the short lookup stays empty; the long feature sequence serves DVT1 and after (and an unread revision) */
 +	for (unsigned i = 0; i < sizeof(revs); i++) {
++		bool ok = revs[i] >= GS_REV_DVT1;
++
 +		CHECK(lga_panel_hz_seq(GS_PANEL_MTEA, revs[i], 60) == 0);
 +		CHECK(lga_panel_hz_seq(GS_PANEL_MTEA, revs[i], 120) == 0);
++		CHECK((lga_panel_hz_long_seq(GS_PANEL_MTEA, revs[i], 60) != 0) == ok);
++		CHECK((lga_panel_hz_long_seq(GS_PANEL_MTEA, revs[i], 120) != 0) == ok);
++	}
++	{
++		static const uint8_t te60[] = { 0xB9, 0xBA, 0xE3, 0x02 };
++		static const uint8_t te120[] = { 0xB9, 0xBA, 0xE3, 0x02, 0xBA, 0xE3, 0x02 };
++		const struct gs_panel_seq_long *l = lga_panel_hz_long_seq(GS_PANEL_MTEA, GS_REV_MP, 60);
++
++		CHECK(l != 0 && l->count == 12 && l->cmd[0].len == 3 && l->cmd[0].bytes[0] == 0xF0 && l->cmd[1].len == 2 &&
++		    l->cmd[1].bytes[0] == 0xB9 && l->cmd[1].bytes[1] == 0x04 && l->cmd[3].len == 4 &&
++		    memcmp(l->cmd[3].bytes, te60, sizeof(te60)) == 0 && l->cmd[7].len == 2 && l->cmd[7].bytes[0] == 0xBD &&
++		    l->cmd[7].bytes[1] == 0x66 && l->cmd[9].len == 2 && l->cmd[9].bytes[0] == 0x83 && l->cmd[9].bytes[1] == 0x01 &&
++		    l->cmd[11].len == 3 && l->cmd[11].bytes[0] == 0xF0 && l->cmd[11].bytes[1] == 0xA5);
++		l = lga_panel_hz_long_seq(GS_PANEL_MTEA, GS_REV_MP, 120);
++		CHECK(l != 0 && l->count == 12 && l->cmd[1].len == 2 && l->cmd[1].bytes[0] == 0xB9 && l->cmd[1].bytes[1] == 0x29 &&
++		    l->cmd[3].len == 7 && memcmp(l->cmd[3].bytes, te120, sizeof(te120)) == 0 && l->cmd[7].bytes[1] == 0x65 &&
++		    l->cmd[9].bytes[0] == 0x83 && l->cmd[9].bytes[1] == 0x00);
++		CHECK(lga_panel_hz_long_seq(GS_PANEL_FLEA, GS_REV_MP, 60) == 0 && lga_panel_hz_long_seq(GS_PANEL_MTEA, GS_REV_MP, 90) == 0);
 +	}
  	CHECK(lga_panel_rev(0x44) == GS_REV_EVT1_1 && GS_REV_NONE != GS_REV_UNKNOWN);
  	for (int c = 0; c < 256; c++) {
  		CHECK(lga_panel_rev((uint8_t)c) != GS_REV_NONE);        /* no build code decodes to "no revision" */
-@@ -213,6 +236,26 @@ rates(void)
+@@ -213,6 +256,26 @@ rates(void)
  		CHECK(lga_panel_kind_of_pps(pps, sizeof(pps)) == GS_PANEL_FLEA);
  		pps[11] = 24;
  		CHECK(lga_panel_kind_of_pps(pps, sizeof(pps)) == GS_PANEL_FLEB);
@@ -1418,7 +1695,7 @@ index 381e1a6..9430995 100644
  		CHECK(lga_panel_kind_of_pps(pps, sizeof(pps) - 1) == LGA_PANEL_EITHER);
  		CHECK(lga_panel_kind_of_pps(0, sizeof(pps)) == LGA_PANEL_EITHER);
  		/* any other number in any of the eight bytes is neither panel */
-@@ -244,6 +287,8 @@ sleeps(void)
+@@ -244,6 +307,8 @@ sleeps(void)
  	CHECK(q->count == 2 && cmd_is(&q->cmd[0], 1, 0x28, 0, 0, 0) && cmd_is(&q->cmd[1], 1, 0x10, 0, 0, 120));
  	q = lga_panel_power_seq(GS_PANEL_FLEB, false);
  	CHECK(q->count == 2 && cmd_is(&q->cmd[0], 1, 0x28, 0, 0, 100) && cmd_is(&q->cmd[1], 1, 0x10, 0, 0, 120));
@@ -1427,19 +1704,113 @@ index 381e1a6..9430995 100644
  
  	/* sleep out and its 120 ms, then display on: never display on before the panel is out of sleep */
  	for (int k = 0; k < GS_PANEL_COUNT; k++) {
-@@ -304,7 +349,11 @@ allowed(void)
+@@ -274,6 +339,8 @@ wanted(const uint8_t *b, uint32_t len)
+ 		return true;                    /* brightness: any two bytes (the level is bounded where it is made) */
+ 	}
+ 	for (int k = 0; k < GS_PANEL_COUNT; k++) {
++		const struct gs_panel_seq_long *l[2] = { gs_panels[k].hz_60_long, gs_panels[k].hz_120_long };
++
+ 		q[0] = &gs_panels[k].hz_60;
+ 		q[1] = &gs_panels[k].hz_120;
+ 		q[2] = &gs_panels[k].off;
+@@ -285,6 +352,16 @@ wanted(const uint8_t *b, uint32_t len)
+ 				}
+ 			}
+ 		}
++		for (int s = 0; s < 2; s++) {
++			if (l[s] == 0) {
++				continue;
++			}
++			for (uint32_t i = 0; i < l[s]->count; i++) {
++				if (l[s]->cmd[i].len == len && memcmp(l[s]->cmd[i].bytes, b, len) == 0) {
++					return true;
++				}
++			}
++		}
+ 	}
+ 	return false;
+ }
+@@ -294,17 +371,31 @@ allowed(void)
+ {
+ 	uint8_t b[4];
+ 	const struct gs_panel_seq *q[4];
++	const struct gs_panel_seq_long *l[2];
+ 	struct gs_panel_seq bad;
++	struct gs_panel_seq_long badl;
+ 	int ok1 = 0, ok2 = 0, ok3 = 0;
+ 
+ 	/* every sequence of every panel is whole and made of commands on the list */
+ 	for (int k = 0; k < GS_PANEL_COUNT; k++) {
++		l[0] = gs_panels[k].hz_60_long;
++		l[1] = gs_panels[k].hz_120_long;
+ 		q[0] = &gs_panels[k].hz_60;
+ 		q[1] = &gs_panels[k].hz_120;
  		q[2] = &gs_panels[k].off;
  		q[3] = &gs_panels[k].on;
  		for (int s = 0; s < 4; s++) {
 -			CHECK(lga_panel_seq_ok(q[s]));
 +			if (k == GS_PANEL_MTEA && s < 2) {
-+				CHECK(q[s]->count == 0);        /* mtea's rates: none in this driver */
++				CHECK(q[s]->count == 0);        /* mtea's rates are the long sequences */
 +			} else {
 +				CHECK(lga_panel_seq_ok(q[s]));
++			}
++		}
++		for (int s = 0; s < 2; s++) {
++			CHECK((k == GS_PANEL_MTEA) == (l[s] != 0));
++			if (l[s] != 0) {
++				CHECK(lga_panel_long_seq_ok(l[s]));
 +			}
  		}
  	}
  
+@@ -341,7 +432,7 @@ allowed(void)
+ 			}
+ 		}
+ 	}
+-	CHECK(ok1 == 5 && ok2 == 5 && ok3 == 2);
++	CHECK(ok1 == 5 && ok2 == 12 && ok3 == 2);
+ 	b[0] = 0x51;
+ 	b[1] = 0x0F;
+ 	b[2] = 0xFF;
+@@ -369,6 +460,26 @@ allowed(void)
+ 	bad.cmd[1].len = GS_PANEL_CMD_BYTES + 1;
+ 	CHECK(!lga_panel_seq_ok(&bad));
+ 	CHECK(!lga_panel_seq_ok(0));
++
++	/* the long rate sequence: whole, on the list, and a command or length off it refused */
++	CHECK(lga_panel_long_seq_ok(&mtea_hz_60_long) && lga_panel_long_seq_ok(&mtea_hz_120_long));
++	badl = mtea_hz_60_long;
++	badl.cmd[1].bytes[1] = 0x05;
++	CHECK(!lga_panel_long_seq_ok(&badl));
++	badl = mtea_hz_60_long;
++	badl.cmd[3].bytes[3] = 0x03;
++	CHECK(!lga_panel_long_seq_ok(&badl));
++	badl = mtea_hz_60_long;
++	badl.count = GS_PANEL_LONG_CMDS + 1;
++	CHECK(!lga_panel_long_seq_ok(&badl));
++	badl = mtea_hz_60_long;
++	badl.cmd[0].len = GS_PANEL_LONG_BYTES + 1;
++	CHECK(!lga_panel_long_seq_ok(&badl));
++	CHECK(!lga_panel_long_seq_ok(0));
++	{
++		static const uint8_t long_ok[] = { 0xB0, 0x00, 0x08, 0xB9 }, long_bad[] = { 0xB0, 0x00, 0x08, 0xBA };
++		CHECK(lga_panel_may_send(long_ok, sizeof(long_ok)) && !lga_panel_may_send(long_bad, sizeof(long_bad)));
++	}
+ }
+ 
+ static void
+@@ -385,6 +496,11 @@ packets(void)
+ 	/* three and more: a DCS long write, its length in the header and its bytes in the payload words */
+ 	CHECK(lga_cri_cmd(key, 3, &hdr, w, 2) == 1 && hdr == 0x21000339 && w[0] == 0x005A5AF0);
+ 	CHECK(lga_cri_cmd(five, 5, &hdr, w, 2) == 2 && hdr == 0x21000539 && w[0] == 0x04030201 && w[1] == 0x00000005);
++	{
++		const uint8_t seven[7] = { 0xB9, 0xBA, 0xE3, 0x02, 0xBA, 0xE3, 0x02 };
++		CHECK(lga_cri_cmd(seven, 7, &hdr, w, 2) == 2 && hdr == lga_cri_long(DSI_DT_DCS_LONG_WRITE, 7, 1) &&
++		    w[0] == 0x02E3BAB9 && w[1] == 0x0002E3BA);
++	}
+ 	/* the brightness goes out as it always did */
+ 	lga_panel_brightness_cmd(1225, dbv);
+ 	CHECK(lga_cri_cmd(dbv, 3, &hdr, w, 2) == 1 && hdr == lga_cri_long(DSI_DT_DCS_LONG_WRITE, 3, 1) && w[0] == 0x00C90451);
 diff --git a/tools/lga_pcie_test.c b/tools/lga_pcie_test.c
 index a0cd6dd..4626fe5 100644
 --- a/tools/lga_pcie_test.c

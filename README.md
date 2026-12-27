@@ -56,7 +56,7 @@ same shape with this phone's differences.
 | `STATUS.md` | the phone's facts, what was read and where it came from (2026-12-27) |
 | `drivers/input/` | the phone's own Synaptics TCM touch driver (`hakios.mustang_touch.c`, `mustang_touch=N`) |
 | `tools/` | the backup, carve and iOS tools of the earlier port; still useful for the phone's storage facts (`tests/install-tools-test.py` passes on the real GPT) |
-| `patches/scion-kernel-mustang.patch` | the kernel-side mustang support (loader platform `mustang`, `mkxnuimg` target, board check, the `google,mtea` panel in the lga panel tables and test, `LGA_TOUCH_BUS` needing `LGA_AOC` alone so the phone's touch driver can use it, the AoC firmware told this phone's board id 0x70503, its Wi-Fi port given generation 3 and 0x51 credits), applied to scion-kernel |
+| `patches/scion-kernel-mustang.patch` | the kernel-side mustang support (loader platform `mustang`, `mkxnuimg` target, board check, the `google,mtea` panel in the lga panel tables and test (brightness, sleep/wake and its long 60/120 Hz feature sequences for DVT1+), `LGA_TOUCH_BUS` needing `LGA_AOC` alone so the phone's touch driver can use it, the AoC firmware told this phone's board id 0x70503, its Wi-Fi port given generation 3 and 0x51 credits), applied to scion-kernel |
 | `patches/scion-soc-lga-mustang.patch` | the shim chooser's row for mustang's key pads, applied to socs/lga |
 
 ## The hardware
@@ -76,8 +76,8 @@ table (`socs/lga/README.md`). This phone's own:
 | Reserved memory | all DRAM carve-outs of the live tree + ABL's `pkvm_guest_firmware` (0x8af00000), `sec_dram` (0xf7000000) and `bl31_dram` (0xffe00000) | live FDT; `xnuloader/platforms/mustang.c` |
 
 **This phone differs from the Pixel 10 (frankel)** where the lga drivers were written for frankel's tree:
-the panel (`google-mtea`, 1344 x 2992 -- added to the panel tables beside flea/fleb; its rate switch, a long
-feature sequence in Google's driver, is not sent here) and the touch controller (Synaptics TCM) instead of
+the panel (`google-mtea`, 1344 x 2992 -- added to the panel tables beside flea/fleb; its 60/120 Hz switch,
+a long B0/B9/BD feature sequence in Google's driver, is sent for DVT1 and later) and the touch controller (Synaptics TCM) instead of
 FocalTech FT3683U. The SoC's own blocks (display controller DC9x00, UFS host, USB, CPM, watchdogs, keys) are
 the same. The loader's platform is `mustang` (from this phone's own FDT).
 
@@ -100,7 +100,7 @@ make kernel        # and: make loader; then devices/mustang/mkimage.sh -k hakios
 ## What is not done yet
 
 - the Synaptics TCM touch driver is written (`drivers/input/hakios.mustang_touch.c`; not run on a phone);
-  the panel's `google,mtea` is in the tables (brightness, sleep/wake, identity) but its 60/120 Hz switch is
-  not sent yet;
+  the panel's `google,mtea` is in the tables (brightness, sleep/wake, identity) and its 60/120 Hz switch
+  is sent for DVT1 and later (the prototypes are refused);
 - the Pixel 10 Pro XL's own camera power/ID table is written (host-tested, not run); its camera modes, settings tables and lens chips are still the Pixel 10's, and its audio/sensor boards are not checked against the lga drivers;
 - nothing has run on a phone: the boot loader is locked, and unlocking wipes it.
