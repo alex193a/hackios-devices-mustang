@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""rec-analyze.py REC [SHEET.png]: the frames of a screen recording (boot-arg rec=N, devices/tegu/tools/usbmux-rec.py)
+"""rec-analyze.py REC [SHEET.png]: the frames of a screen recording (boot-arg rec=N, devices/mustang/tools/usbmux-rec.py)
 checked one by one with sb_debug=1's strip: its 12 squares of Gray code read where they are in the frame (the strip's
 own window, userland/src/inject_cube.m: 16-point squares 19 apart from (4.5, 37) points) -- every recorded frame is
 what the panel began to read, so a frame whose counter is LOWER than the one before was an older picture shown again,

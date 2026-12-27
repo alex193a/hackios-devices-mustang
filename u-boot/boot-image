@@ -1,16 +1,18 @@
-# How Google's bootloader on the Pixel 9a wants the image of `fastboot boot` (tools/mkubootimg.py, boot_image_style()).
+# How Google's bootloader on the Pixel 10 Pro XL wants the image of `fastboot boot` (tools/mkubootimg.py, boot_image_style()).
 #
-# Read on the Pixel 9a's own partitions (devices/tegu/pull-boot-info.sh, 2026-12-15; bootloader tegu-17.0-16433847,
-# Android 17): boot is header version 4, page 4096, the kernel in LZ4 (02 21 4c 18), no ramdisk (Android's is in
-# init_boot); vendor_boot header version 4 without a device tree -- as on the Pixel 8 and 8a. The bootloader takes the
-# device tree and the vendor ramdisks from the phone's own active slot. u-boot.bin goes in as the phone's own kernel
-# does, LZ4-framed, started at EL2 with the bootloader's device tree.
+# Read from Google's factory image for mustang, build CP3A.261005.005 (2026-12-27, read over HTTP ranges from
+# dl.google.com, nothing run on a phone): boot is header version 4, page 4096, the kernel in LZ4 (02 21 4c 18),
+# no ramdisk (Android's is in init_boot); vendor_boot header version 4, page 2048, its ramdisk table naming a
+# "16K" ramdisk; vendor_kernel_boot header version 4 with a 1.4 MB dtb section of two base DTBs (LGA A0 and
+# LGA B0) -- as on the Pixel 9a, so u-boot.bin goes in as the phone's own kernel does, LZ4-framed, started at
+# EL2 with the bootloader's device tree, which cmd/hakios.c reads (the container rides in the kernel, behind
+# U-Boot).
 header_version 4
 kernel lz4
-# zuma's vbmeta chains boot: an image with no AVB footer is refused even unlocked (the bootloader says "Booting OKAY" and
-# restarts into fastboot a few seconds later: seen with every image without one, 2026-10-31). An unsigned footer, which
-# an unlocked bootloader allows, made for the boot partition's size (boot_b is 0x4000000 bytes on the Pixel 9a, read 2026-12-15, as on the 8a and the Pixel 8).
+# laguna's vbmeta chains boot: an image with no AVB footer is refused even unlocked (the Pixel 6a's port found
+# the same, and the Pixel 9a's boot image has carried an unsigned footer ever since). An unsigned footer,
+# which an unlocked bootloader allows, made for the boot partition's size (boot_b is 0x4000000 bytes on the
+# Pixel 10 Pro XL too: the factory image's boot.img and the OTA's partition list both say 64 MiB).
 avb_footer 0x4000000
-# The bootloader never loads boot's ramdisk (it takes init_boot's: the ramdisk at 0x86000000 was the vendor's and
-# init_boot's, 62926507 bytes, no container; seen 2026-10-31): the container rides in the kernel, behind U-Boot.
+# The bootloader never loads boot's ramdisk (it takes init_boot's): the container rides in the kernel, behind U-Boot.
 container kernel

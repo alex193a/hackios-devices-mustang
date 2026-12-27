@@ -1,5 +1,5 @@
 /*
- * devices/tegu/tests/power-probe.S: does Google's bootloader run what `fastboot boot` gives it at all? A bare arm64
+ * devices/mustang/tests/power-probe.S: does Google's bootloader run what `fastboot boot` gives it at all? A bare arm64
  * Image whose one act is a PSCI call by SMC: SYSTEM_OFF (-DPROBE_OFF, the default) or nothing but a loop (-DPROBE_HANG).
  *
  *   OFF:  the phone switches off and stays off            -> it ran (start it again with the power key)
@@ -7,7 +7,7 @@
  *   HANG: the phone stays away (no USB) for minutes         -> it runs, and nothing resets it
  *         it is back in fastboot after a few seconds        -> something resets it: a watchdog the bootloader left on
  *
- * Build: devices/tegu/tests/mk-screen-probe.sh (it makes these too).
+ * Build: devices/mustang/tests/mk-screen-probe.sh (it makes these too).
  */
 	.text
 	.globl _start

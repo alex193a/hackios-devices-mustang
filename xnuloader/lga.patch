@@ -1,31 +1,33 @@
 diff --git a/xnuloader/loader.c b/xnuloader/loader.c
-index 33429aa..9796eb9 100644
---- a/xnuloader/loader.c
-+++ b/xnuloader/loader.c
-@@ -182,6 +182,7 @@ static int screen_quiet_before_run;
+index 33429aa..9796f00 100644
+--- a/xnuloader/loader.c	2026-12-27 11:31:06
++++ b/xnuloader/loader.c	2026-12-27 12:11:30
+@@ -182,6 +182,7 @@
   */
  static int log_sync_lines;
  static void log_sync(void);
-+static int klog_window_64k;             /* the Pixel 9a: the returned log's last 256 KB on the console, not 16 (efi_main) */
++static int klog_window_64k;             /* the Pixel 10 Pro XL: the returned log's last 256 KB on the console, not 16 (efi_main) */
  
  static void
  put_char(char c)
-@@ -435,11 +436,29 @@ write_logs(const char *klog, uint64_t klog_len)
+@@ -434,12 +435,31 @@
+ 
  	if (log_part_is_klog && klog != NULL && klog_len != 0 && klog != echoed) {
  		uint64_t from = klog_len > 16384 ? klog_len - 16384 : 0, to = klog_len;
- 
-+		/* the Pixel 9a: the whole of the last 256 KB -- the console's text (init, launchd) comes before the kernel's
-+		 * message buffer in the returned log, and 16 KB held only the latter, 64 KB not init's start; the bootloader's log buffer is 1 MiB */
++
++		/* the Pixel 10 Pro XL: the whole of the last 256 KB -- the console's text (init, launchd) comes before the kernel's
++		 * message buffer in the returned log, and 16 KB held only the latter, 64 KB not init's start; the ramoops console
++		 * zone U-Boot writes into is 2 MB (hakios-mustang.env, $hakios_ramoops) */
 +		if (klog_window_64k) {
 +			from = klog_len > 262144 ? klog_len - 262144 : 0;
 +		}
-+
+ 
  		/* a panic's: from 4 KB before XNU's panic header on, 24 KB (its compressed stackshot, printed after the
  		 * reason, filled the last 16 KB and the reason was lost: the USB replug panic of 11-09) */
  		for (uint64_t i = klog_len > 9 ? klog_len - 9 : 0; i > 0; i--) {
  			if (klog[i] == 'p' && klog[i + 1] == 'a' && klog[i + 2] == 'n' && klog[i + 3] == 'i' && klog[i + 4] == 'c' &&
  			    klog[i + 5] == '(' && klog[i + 6] == 'c' && klog[i + 7] == 'p' && klog[i + 8] == 'u') {
-+				/* the Pixel 9a: loader_return_after's own panic ("return_panic: the panic that was asked for") is no
++				/* the Pixel 10 Pro XL: loader_return_after's own panic ("return_panic: the panic that was asked for") is no
 +				 * crash -- what led up to it is the point, so the whole window stays as it is */
 +				int asked = 0;
 +
@@ -40,65 +42,51 @@ index 33429aa..9796eb9 100644
  				from = i > 4096 ? i - 4096 : 0;
  				to = from + 24576 < klog_len ? from + 24576 : klog_len;
  				break;
-@@ -716,13 +735,49 @@ static const struct platform platform_akita = {
+@@ -716,6 +736,35 @@
  	.wdt_samsung = 0x10060000,
  };
  
-+static const struct platform platform_tegu = {
++static const struct platform platform_mustang = {
 +	/*
-+	 * The Pixel 9a: Google Tensor G4 (zumapro), started by HakiOS's U-Boot (devices/tegu/u-boot). From the phone's own
-+	 * device tree (/sys/firmware/fdt, "ZUMA PRO TEGU MP on ZUMA PRO", bootloader tegu-17.0-16433847): the GIC's
-+	 * arm,gic-v3 node (distributor 0x10400000, redistributors 0x10440000 in 0x200000), psci { method = "smc" }, the arch
-+	 * timer's clock-frequency 24576000, watchdog_cl0@10060000 -- all where zuma has them. Eight cores, cpu@0 ... cpu@700:
-+	 * 0-3 Cortex-A520, 4-6 Cortex-A720, 7 the Cortex-X4 (zumapro.dtsi's capacity-dmips-mhz 193, 927, 1024).
++	 * The Pixel 10 Pro XL: Google Tensor G5 (laguna), started by HakiOS's U-Boot (devices/mustang/u-boot). Found by the
++	 * root compatible "google,lga" of the tree U-Boot hands over -- laguna's bootloader leaves no fixed framebuffer
++	 * address to tell a phone by (no splash or simple-framebuffer node in any tree: the panel is driven by a VeriSilicon
++	 * DC9x00, and U-Boot reads the buffer's place out of its layer registers; u-boot/.../hakios_lga.c). Every number is
++	 * the phone's own, read out of the base device tree of Google's factory image cp3a.261005.005 with the mustang MP
++	 * overlay (dtbo entry 30, board id 0x70506) merged over it (2026-12-27), cross-checked with mainline Linux's
++	 * arch/arm64/boot/dts/google/lga.dtsi: the GIC's arm,gic-v3 node (distributor 0x05880000, redistributors 0x05900000
++	 * in a region of 0x200000: GICv4 frames, 256 KB a core), psci { method = "smc" }, and the watchdogs google,wdt at
++	 * 0x200c4000/0x200c5000 -- which are NOT Samsung's (an id register, the control at +0x08, a key at +0x10: U-Boot
++	 * stops them, none is fed). Eight cores, cpu@0 ... cpu@700: 0-1 Cortex-A520, 2-6 Cortex-A725, 7 the Cortex-X4
++	 * (capacity-dmips-mhz 258, 891/892, 1024).
 +	 *
-+	 * Status: written from the device tree, not yet run on the phone.
++	 * The timer: no clock-frequency in any tree of this SoC -- CNTFRQ_EL0 is the firmware's (38.4 MHz by the GTC's
++	 * clock; the first run's "CNTFRQ=" line is the number to trust). The window is one for the whole SoC: from the
++	 * GIC (0x05880000) through the UFS host (0x3C400000) and the PWM (0x3BD90000), as U-Boot's exynos-mobile board
++	 * maps it for laguna (u-boot/laguna.patch).
++	 *
++	 * Status: written from the device trees, not yet run on a Pixel 10 Pro XL.
 +	 */
-+	.name = "tegu", .io_base = 0x10000000, .io_size = 0x20000000,
-+	.gic_dist = 0x10400000, .gic_redist = 0x10440000, .gic_redist_size = 0x200000, .uart = 0,
++	.name = "mustang", .io_base = 0x04000000, .io_size = 0x3C000000,
++	.gic_dist = 0x05880000, .gic_redist = 0x05900000, .gic_redist_size = 0x200000, .uart = 0,
 +	.cores = 8, .core_shift = 8,
-+	.small_cores = 0x0f,
-+	.timer_hz = 24576000,
-+	.wdt_samsung = 0x10060000,
++	.small_cores = 0x03,
++	.timer_hz = 0,
++	.wdt_samsung = 0,
 +};
 +
  /* ------------------------------------------------------------------------ */
  
-+static const struct platform *PLAT;     /* (set in efi_main; declared again further on, as before) */
-+
  static void
- reboot(void)
- {
- 	hc_take_back("before the reset");
- 	flush_log();
-+	if (PLAT == &platform_tegu && PLAT->wdt_samsung != 0) {
-+		/*
-+		 * The Pixel 9a: a reset through the firmware clears the bootloader's log buffer (bldr_log_reserved), where
-+		 * U-Boot's console -- this loader's output, the kernel's returned log with it -- goes; a watchdog reset keeps
-+		 * it, and Android shows it in /sys/fs/pstore/console-ramoops-0 (devices/tegu/pull-log.sh). So the watchdog
-+		 * U-Boot left counting is made to bite now: its count to 1, enabled with its reset on.
-+		 */
-+		volatile uint32_t *wdt = (volatile uint32_t *)(uintptr_t)PLAT->wdt_samsung;
-+
-+		print("reset: by the watchdog at %x, so that the log survives for Android\n", PLAT->wdt_samsung);
-+		BS->stall(200000);
-+		wdt[2] = 1;                         /* WTCNT */
-+		wdt[0] = wdt[0] | (1u << 5) | 1u;   /* WTCON: enable, reset */
-+		for (;;) {
-+		}
-+	}
- 	ST->rt->reset_system(0 /* EfiResetCold */, 0, 0, NULL);
- 	for (;;) {
- 	}
-@@ -926,6 +981,7 @@ jump_to_kernel_from_el2(uint64_t entry, uint64_t boot_args_pa)
+@@ -926,6 +975,7 @@
                  "mov x2, #0x32ff\n"                    /* CPTR_EL2: its fixed bits; no traps of FP, SVE or tracing */
                  "msr cptr_el2, x2\n"
                  "mrs x2, cnthctl_el2\n"
-+                "bic x2, x2, #(0x3f << 12)\n"          /* ECV's traps (ECV, EL1TVT, EL1TVCT, EL1NVPCT, EL1NVVCT, EVNTIS): the Pixel 9a's firmware leaves one set, and EL1's CNTVCT_EL0 read trapped */
++                "bic x2, x2, #(0x3f << 12)\n"          /* ECV's traps (ECV, EL1TVT, EL1TVCT, EL1NVPCT, EL1NVVCT, EVNTIS): the firmware may leave one set, and EL1's CNTVCT_EL0 read trapped */
                  "orr x2, x2, #3\n"                     /* EL1PCTEN, EL1PCEN: EL1 has the physical counter and timer */
                  "msr cnthctl_el2, x2\n"
                  "mov x2, #0x0800\n"
-@@ -943,6 +999,7 @@ jump_to_kernel_from_el2(uint64_t entry, uint64_t boot_args_pa)
+@@ -943,6 +993,7 @@
                  "orr x2, x2, #(3 << 16)\n"
                  "msr cptr_el2, x2\n"
                  "mrs x2, cnthctl_el2\n"
@@ -106,15 +94,15 @@ index 33429aa..9796eb9 100644
                  "orr x2, x2, #(3 << 10)\n"             /* EL1PCTEN, EL1PCEN, where VHE has them */
                  "msr cnthctl_el2, x2\n"
                  "mov x2, #0x0800\n"
-@@ -1261,6 +1318,7 @@ __asm__ (
+@@ -1261,6 +1312,7 @@
          "  mov x1, #0x32ff\n"                   /* CPTR_EL2: no traps */
          "  msr cptr_el2, x1\n"
          "  mrs x1, cnthctl_el2\n"
-+        "  bic x1, x1, #(0x3f << 12)\n"         /* ECV's traps (the Pixel 9a's firmware leaves one set) */
++        "  bic x1, x1, #(0x3f << 12)\n"         /* ECV's traps (the firmware may leave one set) */
          "  orr x1, x1, #3\n"                    /* EL1PCTEN, EL1PCEN */
          "  msr cnthctl_el2, x1\n"
          "  msr cntvoff_el2, xzr\n"
-@@ -5176,8 +5234,12 @@ efi_main(efi_handle image, efi_system_table *st)
+@@ -5176,8 +5228,12 @@
  	}
  	print("CurrentEL=%x MIDR=%x MMFR0=%x CNTFRQ=%d image=%x\n", READ_SYSREG(CurrentEL) >> 2, READ_SYSREG(MIDR_EL1),
  	    READ_SYSREG(ID_AA64MMFR0_EL1), READ_SYSREG(CNTFRQ_EL0), (uint64_t)(uintptr_t)&__ImageBase);
@@ -123,16 +111,16 @@ index 33429aa..9796eb9 100644
 +	}
  
 -	PLAT = firmware_tree_is("google,zuma") ? &platform_akita : &platform_qemu_virt;
-+	PLAT = firmware_tree_is("google,zumapro") ? &platform_tegu :
++	PLAT = firmware_tree_is("google,lga") ? &platform_mustang :
 +	    firmware_tree_is("google,zuma") ? &platform_akita : &platform_qemu_virt;
  	if (EFI_ERROR(BS->locate_protocol(&gop_guid, NULL, (void **)&GOP)) || GOP->mode == NULL ||
  	    GOP->mode->info == NULL || GOP->mode->fb_base == 0) {
  		GOP = NULL;                     /* no display (QEMU without -device ramfb) */
-@@ -5194,6 +5256,7 @@ efi_main(efi_handle image, efi_system_table *st)
+@@ -5194,6 +5250,7 @@
  		print("display %d x %d at %x\n", (uint64_t)SCREEN.width, (uint64_t)SCREEN.height, SCREEN.base);
  	}
  	print("platform %s\n", PLAT->name);
-+	klog_window_64k = PLAT == &platform_tegu;
++	klog_window_64k = PLAT == &platform_mustang;
  
  	install_exception_hook();
  	wdt_arm();

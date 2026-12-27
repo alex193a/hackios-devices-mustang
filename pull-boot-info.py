@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Read out what devices/tegu/pull-boot-info.sh pulled: the boot image's kind, and where the splash screen is.
+"""Read out what devices/mustang/pull-boot-info.sh pulled: the boot image's kind, and what the bootloader said
+of the display (on laguna the framebuffer is not a fixed address: the DC9x00's layer is the way in).
 
-usage: devices/tegu/pull-boot-info.py devices/tegu/boot-info
+usage: devices/mustang/pull-boot-info.py devices/mustang/boot-info
 
-What it says goes into devices/tegu/u-boot/boot-image (header version, a compressed kernel or not) and
-devices/tegu/u-boot/files/dts/upstream/src/arm64/exynos/google/zumapro-tegu.dts (the framebuffer). It prints; it
+What it says goes into devices/mustang/u-boot/boot-image (header version, a compressed kernel or not) and
+devices/mustang/u-boot/files/dts/upstream/src/arm64/exynos/google/lga-mustang.dts (the reserved memory). It prints; it
 changes nothing.
 """
 import os
@@ -82,10 +83,36 @@ def main():
         out += [f'  {h[:200]}' for h in hits[:40]] or ['  (none)']
         addrs = sorted(set(re.findall(r'0x(?:f[0-9a-f]{7}|[89a-e][0-9a-f]{7})\b', ' '.join(hits).lower())))
         if addrs:
-            out.append(f'  addresses in them (a framebuffer candidate for zumapro-tegu.dts): {", ".join(addrs)}')
+            out.append(f'  addresses in them (notes: on laguna the framebuffer is read out of the DC9x00, not the log): {", ".join(addrs)}')
     if os.path.isfile(p('iomem.txt')):
         ram = [l.strip() for l in open(p('iomem.txt'), errors='replace') if 'System RAM' in l and not l.startswith(' ')]
         out.append('System RAM (/proc/iomem): ' + ('; '.join(ram) if ram else '(addresses hidden: read as root)'))
+    head, tail = p('gpt-sda-head.bin'), p('gpt-sda-tail.bin')
+    if os.path.isfile(head) and os.path.getsize(head) >= 8 * 4096:
+        h = open(head, 'rb').read()
+        if h[4096:4104] == b'EFI PART':
+            import struct, uuid
+            alt, first, last = struct.unpack_from('<QQQ', h, 4096 + 32)
+            lba, n, es = struct.unpack_from('<QII', h, 4096 + 72)
+            ents = []
+            # the entries table may sit past the 8 blocks pulled: read only what is there
+            entblob = h[lba * 4096:8 * 4096]
+            for i in range(min(n, len(entblob) // es)):
+                e = entblob[i * es:(i + 1) * es]
+                if e[:16] == b'\0' * 16:
+                    continue
+                ents.append((i + 1, e[56:128].decode('utf-16le').split('\0', 1)[0],
+                             struct.unpack_from('<QQ', e, 32)))
+            out.append('GPT on sda: %d entries at LBA %d, entry size %d; first usable %d, last usable %d; backup header LBA %d' %
+                       (n, lba, es, first, last, alt))
+            out.append('  partitions: ' + ', '.join('%d:%s' % (i, nm) for i, nm, _ in ents))
+            ud = [x for x in ents if x[1] == 'userdata']
+            if ud:
+                out.append('  userdata: entry %d, LBA %d..%d' % (ud[0][0], ud[0][2][0], ud[0][2][1]))
+            out.append('  the constants tools/mustang_install.py needs (LUN0_BLOCKS=last_usable+2 with the backup header at the end,'
+                       ' GPT_ENTRIES, GPT_ENTRIES_LBA, GPT_FIRST_USABLE, GPT_LAST_USABLE, USERDATA_ENTRY, USERDATA_FIRST): from these lines')
+        else:
+            out.append('gpt-sda-head.bin: no EFI PART header in block 1 (is this sda?)')
     print('\n'.join(out))
 
 

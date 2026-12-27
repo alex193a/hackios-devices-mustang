@@ -1,0 +1,4 @@
+# HakiOS defconfig for the Pixel 10 Pro XL (mustang): the common kernel, the lga family's facts, and this device's own.
+#include common_defconfig
+#include lga.config
+#include mustang.config

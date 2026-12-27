@@ -1,0 +1,24 @@
+# lga block addresses, by devices/mustang/soc/lga-addrs.py from /Volumes/SSD1TB/mustang/out/merged_b0.dtb: notes, not boot-arguments
+lga_gic=0x5880000	# GICv3 distributor (the redistributors 0x10000 on): /interrupt-controller@5880000
+lga_wdt_cl0=0x200c4000	# cluster 0 watchdog (google,wdt: id +0x00, control +0x08, key +0x10): /watchdog_cl0@200c4000
+lga_wdt_cl1=0x200c5000	# cluster 1 watchdog: /watchdog_cl1@200c5000
+lga_uart0=0xdb62000	# the console UART, serial0 (a DesignWare 16550 at +0x2000 of the USI block; MP boards disable it): /uart@db61000
+lga_ufs=0x3c400000	# UFS host: HCI + Google top + PHY SRAM (behind an SMMUv3): /ufs@3c400000
+lga_usb=0xc400000	# DWC3 USB controller: /simple_usb_bus/usb3@c450000/dwc3@c400000
+lga_usb_phy=0xc410000	# the USB PHY block: /usb_phy@c410000
+lga_pcie0=0xc500000	# PCIe host 0 (the modem): /pcie@c500000
+lga_gpu=0x34f00000	# PowerVR DXT-48-1536 (rgx registers first in its reg): /gpu0@34800000
+lga_cpm_ap=0x5260000	# the AP's mailbox to the CPM, Google's power manager (no ACPM on this SoC; the answer comes back at 0x5261000): /cpm_ap_ns_req_mba_client_0@5260000
+lga_chipinfo=0x53d1000	# the chip id block: /goog_chip_info@53d1000
+lga_gsa=0xe010000	# the security processor (the one gs-name laguna keeps): /gsa-ns@e010000
+lga_spmi=0x53f1000	# the SPMI bus the PMICs hang on: /spmi@53f1000
+lga_tpu=0x36000000	# the Edge TPU subsystem (a simple-bus: the address is its unit one): /sswrp_tpu@36000000
+lga_dpu=0xec00000	# the display subsystem (a simple-bus at 0xec00000; the VeriSilicon DC9x00 core is at +0x200000): /sswrp_dpu@ec00000
+lga_aoc=0x9000000	# the always-on core (a root node; its memory is the reserved aoc@8d200000): /aoc@9000000
+lga_ramoops_mem=0x95200000	# reserved memory: ramoops (console 2 MiB, then pmsg 2 MiB): /reserved-memory/ramoops@95200000
+lga_bldr_log_mem=0x95600000	# reserved memory: the bootloader's log: /reserved-memory/bldr_log_reserved@95600000
+lga_abl_mem=0xbe000000	# reserved memory: ABL (its 16 MiB against the panel's 1344 x 2992 x 4): /reserved-memory/abl@be000000
+lga_aoc_mem=0x8d200000	# reserved memory: always-on compute: /reserved-memory/aoc@8d200000
+lga_tpu_fw_mem=0x9fc00000	# reserved memory: TPU firmware: /reserved-memory/tpu_fw@9fc00000
+lga_gsa_mem=0xa2400000	# reserved memory: the security processor: /reserved-memory/gsa-gme@a2400000
+lga_gpu_fw_mem=0xb9f00000	# reserved memory: the GPU's firmware (rgx.fw.signed): /reserved-memory/gpu_fw@b9f00000

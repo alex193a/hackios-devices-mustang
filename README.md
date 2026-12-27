@@ -1,124 +1,125 @@
-# Device: Google Pixel 9a (tegu)
+# Device: Google Pixel 10 Pro XL (mustang)
 
-A HakiOS device repository for the **Google Pixel 9a** (`tegu`, board "ZUMA PRO TEGU MP on ZUMA PRO"), running the
-**iOS 27.2 (24B119) user space of the iPhone 11** (iPhone12,1, `n104ap`, arm64e) on XNU. Ported from the Pixel 8 port
-([3kierz/hackios-devices-shiba](https://github.com/3kierz/hackios-devices-shiba)), itself from the Pixel 8a port by
-Martin Valba ([Martinvlba/hakios-devices-akita](https://github.com/Martinvlba/hakios-devices-akita)).
+A HakiOS device repository for the **Google Pixel 10 Pro XL** (`mustang`, "MUSTANG MP based on LGA"), running the
+**iOS 27.2 (24B119) user space of the iPhone 11** (iPhone12,1, `n104ap`, arm64e) on XNU. Ported from the Pixel 9a port
+([3kierz/hackios-devices-tegu](https://github.com/3kierz/hackios-devices-tegu)), itself from the Pixel 8 port
+([3kierz/hackios-devices-shiba](https://github.com/3kierz/hackios-devices-shiba)) and the Pixel 8a port by Martin Valba
+([Martinvlba/hakios-devices-akita](https://github.com/Martinvlba/hakios-devices-akita)).
 
-> **Status: not yet booted on a Pixel 9a.** Every number here was read from a Pixel 9a's own Android (device tree,
-> partitions, firmware list; 2026-12-15, bootloader `tegu-17.0-16433847`, Android 17 `CP4A.261205.008.B2`), or from
-> Google's GPL zumapro trees as the [omarchy-mobile](https://github.com/derekross/linux-omarchy-mobile) Pixel 9a port
-> carries them. See [STATUS.md](STATUS.md) and [device.conf](device.conf).
+> **Status: not yet booted on a Pixel 10 Pro XL -- no phone has even been connected.** Everything here was read from
+> Google's **factory image for mustang, build CP3A.261005.005** (pulled over HTTP ranges from dl.google.com and unpacked
+> on the computer, 2026-12-27: the bootloader's image, the OTA payload's partitions, the base device trees and the mustang
+> MP overlay), from the **December OTA CP4A.261205.008.B3**, from **mainline Linux's lga.dtsi** (merged for 7.4), and from
+> the Scion project's Pixel 10 bring-up notes ([Scion-Project/scion-soc-lga](https://github.com/Scion-Project/scion-soc-lga),
+> MIT, read for facts). See [STATUS.md](STATUS.md) and [device.conf](device.conf).
 
 | What | Value |
 |---|---|
-| Board (the tree's `model`) | ZUMA PRO TEGU MP on ZUMA PRO |
-| SoC | Google Tensor G4 (zumapro): 4 x Cortex-A520, 3 x Cortex-A720, 1 x Cortex-X4; Mali-G715 |
-| Compatible (Android's tree) | `google,ZUMA PRO TEGU`, `google,ZUMA PRO` |
-| RAM | 8 GiB: 4 x 2 GiB at 0x80000000, 0x880000000, 0x900000000, 0x980000000 (as the Pixel 8) |
-| Storage | UFS, Samsung KLUDG4UHGC-B0E1, LUN 0 31,147,008 blocks of 4 KB, userdata sda34 the last |
-| Panel | google-tg4a, 1080 x 2424, 60/120 Hz, DSI command mode |
+| Board (the tree's `model`) | MUSTANG MP based on LGA |
+| SoC | Google Tensor G5 (laguna, `google,lga`): Google's own silicon, the first Tensor not of the Exynos lineage; 2 x Cortex-A520, 5 x Cortex-A725, 1 x Cortex-X4; Imagination PowerVR DXT-48-1536 |
+| Compatible | `google,mustang`, `google,lga-mustang`, `google,lga` (the MP overlay, dtbo entry 30, board id 0x70506) |
+| RAM | 16 GiB: 8 x 2 GiB from 0x80000000 (the phone's own tree; the bootloader fills the banks in) |
+| Storage | UFS on Google's own host (google,ufshc 0x3c400000, behind an SMMUv3), the boot device; LUN 0 (sda) carries 38 partitions, userdata the last |
+| Panel | google-mtea, **1344 x 2992**, command mode, behind a VeriSilicon DC9x00 (0xee00000) -- no splash or framebuffer address anywhere in any tree |
 | iOS | 27.2 (24B119) for iPhone12,1 (n104ap, A13, arm64e): `fetch-ipsw.sh` |
 | Base kernel | [Martinvlba/hakios-xnu-kernel](https://github.com/Martinvlba/hakios-xnu-kernel), branch `akita-port` (iOS 27) |
 
-## Pixel 9a vs Pixel 8: what was changed
+## Pixel 10 Pro XL vs Pixel 9a: what was changed
 
-The SoC is a new generation (Tensor G4 against G3), but Google kept zuma's address map: the GIC (0x10400000 /
-0x10440000), the cluster watchdogs (0x10060000, 0x10070000), UFS (0x13200000 and its PHY), the Wi-Fi PCIe controller
-(0x13120000), DECON0 (0x19470000), ACPM (0x15110000, SRAM 0x15700000), the PMU (0x15460000), the Mali (0x1F000000), the
-chip id, the always-on pins (gpa4, gpa6 at the same offsets) and the timer (24.576 MHz) are all where zuma has them
-([soc/zumapro.addrs](soc/zumapro.addrs)). The board is another:
+Not a board change this time, a **SoC change to Google's own silicon**: the Pixel 9a's port could lean on zuma's
+drivers at zuma's addresses (zumapro kept them all); laguna keeps **nothing** -- no compatible, no address, no
+power manager. `soc/lga.addrs`, read from this phone's own tree, against the tegu port's `zumapro.addrs` (in the Pixel 9a's repository) is the whole story:
 
-| Part | Pixel 8 (shiba) | Pixel 9a (tegu) | In this port |
+| Part | Pixel 9a (tegu, zumapro) | Pixel 10 Pro XL (mustang, laguna) | In this port |
 |---|---|---|---|
-| CPU | 9 cores (zuma) | **8 cores**, cpu@0..cpu@700 | `CONFIG_CPUS=8`; [xnuloader/zumapro.patch](xnuloader/zumapro.patch): the loader's `platform tegu`; mk-first-boot.sh caps `cpus=` at 8 |
-| Reserved memory | zuma's | pkvm_guest_firmware **0xb5000000** (0xb0000), tpu_fw **0x92e00000** (0x1200000), seclog 0x80000 | `zumapro-tegu.dts`, every fixed region checked against the phone's |
-| Panel | google-bigsurf / shoreline, 1080 x 2400 | **google-tg4a**, 1080 x 2424 | U-Boot's framebuffer 1080 x 2424 at 0xfac00000; no panel commands in the kernel for tg4a yet |
-| Touch | Goodix Berlin-D | **Synaptics TCM** on the same HSI0 USI2 SPI; reset **gpp1-1**, interrupt gpn0-0; the same LDO4M 3.3 V / LDO25M 1.8 V | U-Boot's `zuma touch` powers it with the Pixel 9a's reset pin; no kernel driver (the Goodix one is left out) |
-| Buttons | gpa4-0, gpa4-1, gpa6-2 | the same | unchanged (`buttons=1`) |
-| Speaker amps | 2 x CS35L41 on SPI | **2 x TI TAS2572** on hsi2c19 (0x48, 0x49) | left out |
-| Haptics | CS40L26A, 11 V, on hsi2c@10C80000 | the same chip, **10 V, f0 162 Hz**, on **hsi2c9 (0x10c90000)** | left out until the driver's bus is moved |
-| Flashlight | LM3644 on hsi2c14 | the same chip, on **hsi2c4 (0x108b0000)**, enable gpp24-1 | left out until moved |
-| Battery | MAX77759 | **MAX77779** (fuel gauge, charger, TCPC) on hsi2c6 | left out |
-| Wi-Fi / BT | BCM4398 | **BCM4383 a3** -- the Pixel 8a's chip, the driver's own | built; `pcie=5`, then `wifi=N` without `wifi_4398` |
-| Modem | Exynos 5300 | Exynos 5300 (g5300t) | unchanged, off |
-| GNSS | BCM4775 | Kepler inside the modem (as the 8a) | left out |
-| Storage | KLUDG4UHGC-B0E1, 31,196,160 blocks | the same part, **31,147,008** blocks; userdata sda34 from LBA 2449894 | `tools/tegu_install.py`; `tests/install-tools-test.py` passes on this phone's own GPT |
+| CPU | 8 cores (4 x A520, 3 x A720, X4) | **8 cores (2 x A520, 5 x A725, X4)**, MPIDR Aff1 | `CONFIG_CPUS=8`; xnuloader/lga.patch: `small_cores` 0x03 (0x0f on tegu) |
+| GIC | 0x10400000 / redistributors 0x10440000 | **0x05880000 / 0x05900000**, GICv4 frames of 256 KB | platform mustang (xnuloader/lga.patch) |
+| Watchdogs | Samsung's, 0x10060000/0x10070000 (WTCON +0) | **Google's own, 0x200c4000/0x200c5000** (id +0x00, control +0x08, key 0x00C0FFEE at +0x10) | `u-boot/.../hakios_lga.c`: both stopped, **none fed** (a hung run ends with the power button) |
+| Power manager | ACPM (mailbox 0x15110000, SRAM 0x15700000) | **the CPM, by MBA mailbox 0x5260000/0x5261000** | no PMIC access anywhere yet (no touch power-up in U-Boot) |
+| Display | DECON0 0x19470000, splash at 0xfac00000 | **VeriSilicon DC9x00 0xee00000; no splash address anywhere** | the framebuffer read out of the bootloader's layer at runtime (`hakios_lga.c`), a placeholder in `lga-mustang.dts` |
+| Touch | Synaptics S3908, HSI0 USI2 SPI, power via ACPM LDOs | **Synaptics TCM, lsion SPI 20 (spi@db31000)**, reset a DA9188 GPIO | the kernel driver waits (bus and pins to move); nothing powers it in U-Boot |
+| USB | DWC3 0x11210000, eUSB2 0x11110000 | **DWC3 0xc400000**, Google's PHY 0xc410000, TI TUSB2E11 on I2C | kernel driver left out until moved |
+| Storage | UFS 0x13200000, zuma's CAL brought it up | **google,ufshc 0x3c400000** (HCI + vendor top + PHY SRAM, behind an SMMU) | read-only look (`lga ufs`); **no bring-up: iOS cannot run from the flash yet** |
+| GPU | Mali-G715 at 0x1F000000 | **PowerVR DXT-48-1536** (rgx 0x34f00000), firmware via Trusty | no driver (another family altogether) |
+| Modem | Exynos 5300 on PCIe | **Exynos 5400 (s5400)** on pcie@c500000 | off; behind the missing PCIe host driver |
+| PMIC / battery | S2MPG14/15 via ACPM; MAX77779 on I2C | **DA9188/DA9189 via the CPM; MAX77779 on SPMI** | no reader |
+| Timer | 24.576 MHz (in the tree) | **no clock-frequency in any tree**; CNTFRQ_EL0 the firmware's (38.4 MHz inferred) | U-Boot's DTS says 38400000; the loader's `CNTFRQ=` line settles it |
+| pstore | ramoops 0xfd3ff000, bootloader log 0xfd800000 | **ramoops 0x95200000** (console 2 MiB + pmsg 2 MiB), bootloader log 0x95600000 | `hakios_lga.c`, `hakios-mustang.env` |
 
-### Why the drivers are still called `akita_*`
-
-The base kernel knows the zuma drivers by name (`HAKIOS_AKITA_*`, `hakios.akita_*.c`). The Pixel 9a uses the same
-names; everything that belongs to the device is named `tegu`. See [drivers/README.md](drivers/README.md) for which
-driver fits the Pixel 9a as it is.
+The one thing the two phones share exactly is the boot image: header version 4, the kernel in LZ4, boot_b 64 MiB,
+an AVB footer needed even unlocked, no ramdisk in boot -- `u-boot/boot-image` is tegu's in substance.
 
 ## Before the first boot
 
-1. **The bootloader unlocked** (done on this phone). Android's `ro.boot.flash.locked` may still read 1 under KernelSU's
-   prop hiding; `fastboot getvar unlocked` is what counts.
+1. **The bootloader unlocked** (`fastboot flashing unlock` -- it erases the phone; a second phone, or a deliberate
+   wipe). `fastboot getvar unlocked` is what counts.
 2. **This phone's own facts** (Android with root):
    ```sh
-   devices/tegu/pull-boot-info.sh      # boot-info/: fdt.dtb, the boot headers, props, iomem (kept out of git)
-   cp devices/tegu/boot-info/fdt.dtb devices/tegu/prebuilt/device-tree.dtb
-   devices/tegu/soc/zumapro-addrs.py devices/tegu/boot-info/fdt.dtb     # compare with soc/zumapro.addrs
+   devices/mustang/pull-boot-info.sh     # boot-info/: fdt.dtb, the boot headers, props, iomem (kept out of git)
+   cp devices/mustang/boot-info/fdt.dtb devices/mustang/prebuilt/device-tree.dtb
+   devices/mustang/soc/lga-addrs.py devices/mustang/boot-info/fdt.dtb   # compare with soc/lga.addrs
    ```
-3. **Firmware** (never committed): `devices/tegu/pull-firmware.sh` copies the GPU, haptic, amplifier, AoC, Wi-Fi/BT
-   (BCM4383 a3) and touch files into the kernel tree's `fw-*`.
+   and LUN 0's first and last blocks (8 KiB each, dd off /dev/block/sda) for `tools/mustang_install.py`, whose
+   LBA facts are None until then (the tools refuse rather than guess).
+3. **Firmware** (never committed): `devices/mustang/pull-firmware.sh` -- its list is the tree's guess, to be
+   corrected against the phone (rgx.fw.signed, synaptics.img, aoc.bin, the bcmdhd files).
 
 ## First boot
 
-The kernel tree: `Martinvlba/hakios-xnu-kernel` at `akita-port`, with this repository as `devices/tegu`, and `uefi/`
-at oosexgang/hakios-uefi's main with the commit of its pull request 2 on top (`hakios load` finds the container behind
-U-Boot, as a boot image of header version 4 needs). That pull request's branch no longer applies to main, so the commit
-replayed onto main is kept here: `u-boot/hakios-uefi-load-behind-kernel.patch`. The kernel tree's README has the
-toolchain notes: clang, lld, lz4, an AArch64 GCC for U-Boot, theos for `make kernel`. mk-first-boot.sh builds U-Boot
-from this device's board profile, `uefi-profiles/google/tegu`; a `uefi/` from before main's profiles (pull request 2's
-own branch) still builds the old way.
+The kernel tree: `Martinvlba/hakios-xnu-kernel` at `akita-port`, with this repository as `devices/mustang`, and
+`uefi/` at oosexgang/hakios-uefi's main with the commit of its pull request 2 on top (`hakios load` finds the
+container behind U-Boot, as a boot image of header version 4 needs): `git -C uefi am
+devices/mustang/u-boot/hakios-uefi-load-behind-kernel.patch`. The kernel tree's README has the toolchain notes.
 
 ```sh
 git clone -b akita-port https://github.com/Martinvlba/hakios-xnu-kernel && cd hakios-xnu-kernel
-git clone https://github.com/3kierz/hackios-devices-tegu devices/tegu
-git clone https://github.com/oosexgang/hakios-uefi uefi && git -C uefi am ../devices/tegu/u-boot/hakios-uefi-load-behind-kernel.patch
-make kernel                                             # or: make DEVICE=tegu tegu_defconfig first
-FIRST_ARGS="cpus=1" devices/tegu/mk-first-boot.sh      # build/tegu/hakios-tegu.img (applies xnuloader/zumapro.patch)
+git clone https://github.com/alex193a/hackios-devices-mustang devices/mustang
+git clone https://github.com/oosexgang/hakios-uefi uefi && git -C uefi am ../devices/mustang/u-boot/hakios-uefi-load-behind-kernel.patch
+make kernel                                             # or: make DEVICE=mustang mustang_defconfig first
+FIRST_ARGS="cpus=1" devices/mustang/mk-first-boot.sh    # build/mustang/hakios-mustang.img
 adb reboot bootloader
-fastboot boot build/tegu/hakios-tegu.img                # Windows' platform-tools: WSL2 does not see the phone
+fastboot boot build/mustang/hakios-mustang.img
 ```
 
 `fastboot boot` runs the image from RAM only. Nothing is flashed, and a restart returns the phone to Android.
 
+**Where to read the run**: the screen may not move at all (the panel is a command-mode one and no splash address
+exists on this SoC) -- the one output this phone guarantees is **pstore**: every line, from U-Boot's banner on,
+into Android's ramoops console zone, read back in Android (root) with `devices/mustang/pull-log.sh`. If the screen
+does move, it is U-Boot drawing on the layer the bootloader left (read out of the DC9x00 before U-Boot relocates).
+
 | Seen | Not seen: look at |
 |---|---|
-| U-Boot's banner on the screen | nothing: the framebuffer (0xfac00000, 1080 x 2424, `zumapro-tegu.dts`), the boot image (`u-boot/boot-image`) |
-| `display: DECON0 trigger unmasked` | `TRIG_CON is not 0x3070`: note the value it prints; zumapro's bootloader may leave another (`hakios-tegu.env`) |
-| `[oosexgang] watchdog 0x10060000: ... stopped`, `kept as a net` | a restart about two minutes in |
-| `panel: google-tg4a.2e008006` | the bootloader's command line (`zuma panel`) |
-| `touch: powered, out of reset` | `ACPM failed`: zumapro's ACPM channel for the PMIC |
-| `== XNULOADER v3 ==`, `platform tegu` (`platform akita` without the patch) | `platform qemu-virt`: U-Boot's tree did not reach the loader |
-| `jumping to ...`, the kernel's lines, `Hello from user space on Darwin!` | the log in the bootloader's buffer: `devices/tegu/pull-log.sh` in Android |
+| the ramoops mark `===== HakiOS U-Boot on lga` in `console-ramoops-0` | nothing at all: the image (the AVB footer), then the ramoops address (0x95200000) |
+| `lga wdt: ... stopped`, `lga dpu: ...`, `lga ufs: ...` | the corresponding block in `hakios_lga.c` and `soc/lga.addrs` |
+| `== XNULOADER v3 ==`, `platform mustang` | `platform qemu-virt`: lga.patch is not in the loader (it is not optional) |
+| `CNTFRQ=38400000` | another number: `u-boot/files/.../lga-mustang.dts`'s timer node and the defconfig's `CONFIG_COUNTER_FREQUENCY` |
+| `jumping to ...`, the kernel's lines, `Hello from user space on Darwin!` | the log in pstore: `devices/mustang/pull-log.sh` in Android |
 
-Then one core at a time to eight (`cpus=8`), and the parts one at a time: `buttons=1`, `display_probe=1`, `pcie=5`
-(it should say `chip 0x4383`), `usbmux=1`, `mali=1`, `thermal=1`; and in U-Boot, `UBOOT_ENV="hakios_ufs=1"` for the
-storage (zuma's PHY calibration on zumapro: read only).
+Then one core at a time to eight (`cpus=8`), and the parts one at a time -- each of them a driver to write or move
+first (drivers/README.md): none is built into this kernel but Trusty's door, PSCI and Darwin's battery service.
 
 ## iOS 27.2 from the iPhone 11
 
 ```sh
-devices/tegu/fetch-ipsw.sh               # Apple's iPhone12,1_27.2_24B119_Restore.ipsw, SHA-256 checked; patches sysimage/unpack.sh
+devices/mustang/fetch-ipsw.sh               # Apple's iPhone12,1_27.2_24B119_Restore.ipsw, SHA-256 checked; patches sysimage/unpack.sh
 sysimage/unpack.sh ~/ipsw/iPhone12,1_27.2_24B119_Restore.ipsw
 xnuloader/mkidentity.sh ~/ipsw/iPhone12,1_27.2_24B119_Restore.ipsw      # n104ap: launchd's hardware target
 ```
 
-Then [INSTALL-PLAN.md](INSTALL-PLAN.md): the `darwin` partition, the volumes written, and iOS from the phone's flash.
+**iOS cannot run from this phone's flash yet**: laguna's UFS host has no driver here (zuma's CAL is not this
+controller's), so the flash-root route (tegu's phase 4) waits, and with it [INSTALL-PLAN.md](INSTALL-PLAN.md)'s
+destructive steps -- none of which is possible until the storage is read. The plan is kept, its facts half filled.
 
 ## Configuration
 
 ```
-configs/tegu_defconfig        #include common_defconfig / zumapro.config / tegu.config
-configs/tegu.config           CONFIG_DEVICE="tegu", CONFIG_CPUS=8, the zuma drivers that fit, nothing on by default
-soc/                          the zumapro layer: soc.conf, configs/zumapro.config, zumapro.addrs
-u-boot/                       HakiOS's U-Boot for the 9a: zumapro-tegu.dts, hakios-tegu.env, the zuma board code
-xnuloader/zumapro.patch       the loader's platform tegu (eight cores), applied by mk-first-boot.sh
-sysimage/ios27.2-n104ap.patch sysimage/unpack.sh knows iOS 27.2 24B119 for the iPhone 11, applied by fetch-ipsw.sh
+configs/mustang_defconfig      #include common_defconfig / lga.config / mustang.config
+configs/mustang.config         CONFIG_DEVICE="mustang", every phone driver left out, and why, line by line
+soc/                           the lga layer: soc.conf, configs/lga.config, lga.addrs (from the phone's own tree), lga-addrs.py
+u-boot/                        HakiOS's U-Boot for the Pixel 10 Pro XL: lga-mustang.dts, hakios-mustang.env, hakios_lga.c, laguna.patch, boot-image
+xnuloader/lga.patch            the loader's platform mustang (laguna's GIC, cores, timer), applied by mk-first-boot.sh
+sysimage/ios27.2-n104ap.patch  sysimage/unpack.sh knows iOS 27.2 24B119 for the iPhone 11, applied by fetch-ipsw.sh
 ```
 
-`tools/hakios-device.py check tegu` passes (2026-12-15).
+`tools/hakios-device.py check mustang` passes (2026-12-27).

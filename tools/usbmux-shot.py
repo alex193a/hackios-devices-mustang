@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A picture of what the Pixel 9a's panel shows while HakiOS runs, over the USB cable (usbmux=1): the phone's port 6,
+"""A picture of what the Pixel 10 Pro XL's panel shows while HakiOS runs, over the USB cable (usbmux=1): the phone's port 6,
 where the kernel's usbmux (drivers/usb/hakios.akita_usbmux.c) sends what the display's DMA reads -- its own base,
 stride and size, not what any driver meant to show -- as a binary PPM.
 

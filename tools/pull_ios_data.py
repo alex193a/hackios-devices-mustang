@@ -4,12 +4,12 @@ tools/pull_ios_data.py: after a HakiOS run, back in Android (root), iOS's data v
 only its used blocks -- into a local image, and iOS's own logs out of it.
 
 iOS's /private/var is an HFSX volume in the second half of the phone's `darwin` partition (from 4 KB block 4194304:
-u-boot's hakios_zuma_ufs.c, var_hfs=ufs_darwin_data). It holds what the console cannot show: crash reports with the
+u-boot's hakios_laguna_ufs.c, var_hfs=ufs_darwin_data). It holds what the console cannot show: crash reports with the
 exception text (Library/Logs/CrashReporter), the system log logd keeps (db/diagnostics, .tracev3), and HakiOS's own:
 each boot's whole console log (Media/hakios-boot/boot-N.log) and the kernel's (Media/hakios-klog).
 
   tools/pull_ios_data.py [OUTDIR]      -> OUTDIR/var.img (sparse, 16 GB apparent) and OUTDIR/files/... extracted
-                                          (default ~/tegu/iosdata); prints the newest crash reports' exception text
+                                          (default ~/mustang/iosdata); prints the newest crash reports' exception text
 
 (2026-12-20) A run ended by a reset leaves the volume's newest metadata in its journal only: the journal is replayed
 over what is read (tools/hfs_journal.py), as the kernel does when it mounts the volume -- before that, the blocks the
@@ -47,7 +47,7 @@ def read_blocks(start, count):
 
 
 def main():
-    out = os.path.expanduser(sys.argv[1] if len(sys.argv) > 1 else '~/tegu/iosdata')
+    out = os.path.expanduser(sys.argv[1] if len(sys.argv) > 1 else '~/mustang/iosdata')
     os.makedirs(out, exist_ok=True)
     first = read_blocks(0, 1)
     if first[1024:1026] not in (b'H+', b'HX'):

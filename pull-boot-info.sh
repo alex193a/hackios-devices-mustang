@@ -1,17 +1,20 @@
 #!/bin/bash
-# What the Pixel 9a's own Android says about how it boots: the facts the first HakiOS boot needs and that its device
+# What the Pixel 10 Pro XL's own Android says about how it boots: the facts the first HakiOS boot needs and that its device
 # tree does not hold. Run it on a machine where adb reaches the phone (Windows' Git Bash with platform-tools,
 # docs/windows.md; not WSL2, which has no USB), with the phone in Android, USB debugging on, and root answering
 # `su -c` (Magisk, KernelSU) for the parts marked (root).
 #
-# It only reads. Into devices/tegu/boot-info/:
+# It only reads. Into devices/mustang/boot-info/:
 #   props.txt            getprop: the bootloader's version, the slot, the boot image's patch level
-#   fdt.dtb              /sys/firmware/fdt again (the tree soc/zuma-addrs.py and u-boot/ were made from)
-#   bldrlog.txt          the bootloader's log of this boot (/proc/bldrlog, (root)): where it put the splash screen
+#   fdt.dtb              /sys/firmware/fdt again (the tree soc/laguna-addrs.py and u-boot/ were made from)
+#   bldrlog.txt          the bootloader's log of this boot, where it exists (/proc/bldrlog, (root)): what it said of
+#                        the display (on laguna the framebuffer is the DC9x00's layer, not a splash address in a log)
 #   last_bldrlog.txt     ... and of the boot before
 #   iomem.txt            /proc/iomem (root): the memory map Linux was given
 #   boot.head            the first 8 KiB of the active slot's boot partition (root): the header and the kernel's
 #   vendor_boot.head     ... and of vendor_boot: page size, where the device tree and the vendor ramdisks are
+#   gpt-sda-head.bin     LUN 0's first 8 blocks and last 8 blocks (root, dd if= only): the GPT, for
+#   gpt-sda-tail.bin     tools/mustang_install.py's None facts (entries, userdata's place, LUN 0's size)
 #   summary.txt          what of all that matters, read out (pull-boot-info.py)
 #
 # Root reads go through /data/local/tmp/hakios-info, which is made world-readable, pulled and removed again, as
@@ -38,8 +41,11 @@ cat /proc/last_bldrlog > $S/last_bldrlog.txt 2>/dev/null
 cat /proc/iomem > $S/iomem.txt
 dd if=/dev/block/by-name/boot$slot of=$S/boot.head bs=4096 count=2 2>/dev/null
 dd if=/dev/block/by-name/vendor_boot$slot of=$S/vendor_boot.head bs=4096 count=2 2>/dev/null
+dd if=/dev/block/sda of=$S/gpt-sda-head.bin bs=4096 count=8 2>/dev/null
+sz=\$(blockdev --getsz /dev/block/sda 2>/dev/null)
+[ -n \"\$sz\" ] && dd if=/dev/block/sda of=$S/gpt-sda-tail.bin bs=512 skip=\$((sz-64)) count=64 2>/dev/null
 chmod -R a+rX $S\"'" || echo "pull-boot-info.sh: su did not answer: only what the shell can read is pulled"
-for f in fdt.dtb bldrlog.txt last_bldrlog.txt iomem.txt boot.head vendor_boot.head; do
+for f in fdt.dtb bldrlog.txt last_bldrlog.txt iomem.txt boot.head vendor_boot.head gpt-sda-head.bin gpt-sda-tail.bin; do
 	adb pull "$S/$f" "$out/$f" >/dev/null 2>&1 || echo "pull-boot-info.sh: $f: not read"
 done
 adb shell "su -c 'rm -rf $S'" >/dev/null 2>&1 || true

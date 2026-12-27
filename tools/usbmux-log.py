@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The Pixel 9a's kernel log while HakiOS runs, over the USB cable (usbmux=1): through usbmuxd's socket to the phone's
+"""The Pixel 10 Pro XL's kernel log while HakiOS runs, over the USB cable (usbmux=1): through usbmuxd's socket to the phone's
 port 1, where the kernel's usbmux (drivers/usb/hakios.akita_usbmux.c) serves its message buffer -- all of it, then
 what is added, until this stops.
 
@@ -8,7 +8,7 @@ usage: usbmux-log.py [-k] [OUTPUT]      (stdout, or OUTPUT as well; needs usbmux
 
 usbmuxd: Linux's socket /var/run/usbmuxd, or else Windows' Apple Mobile Device Service (iTunes, Apple Devices) at
 127.0.0.1:27015 -- from WSL, run this with Windows' Python, which reaches it and the USB port with no usbipd:
-  python.exe "$(wslpath -w devices/tegu/tools/usbmux-log.py)" run.txt
+  python.exe "$(wslpath -w devices/mustang/tools/usbmux-log.py)" run.txt
 It waits for the phone (started before HakiOS is, it has the log from the first line the kernel still keeps), and
 waits for it again when it goes away, until Ctrl+C. OUTPUT is appended to.
 """

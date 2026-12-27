@@ -1,0 +1,156 @@
+diff --git a/board/samsung/exynos-mobile/Kconfig b/board/samsung/exynos-mobile/Kconfig
+index ed7d16b..030a8bf 100644
+--- a/board/samsung/exynos-mobile/Kconfig
++++ b/board/samsung/exynos-mobile/Kconfig
+@@ -15,4 +15,12 @@ config SYS_CONFIG_NAME
+ config SYS_VENDOR
+ 	default "samsung"
+ 
++config HAKIOS_LGA
++	bool "HakiOS on Google's laguna phones (Tensor G5: the Pixel 10 family)"
++	help
++	  Google's own watchdogs stopped (lga wdt), a console kept in Android's
++	  ramoops region (pstore), the bootloader's framebuffer read out of the
++	  VeriSilicon display controller into /chosen (fdtdec_board_setup), and
++	  where the bootloader loaded U-Boot noted for the hakios command.
++
+ endif # TARGET_EXYNOS_MOBILE
+diff --git a/board/samsung/exynos-mobile/Makefile b/board/samsung/exynos-mobile/Makefile
+index e049ed2..0492445 100644
+--- a/board/samsung/exynos-mobile/Makefile
++++ b/board/samsung/exynos-mobile/Makefile
+@@ -3,3 +3,4 @@
+ # Copyright (C) 2025 Kaustabh Chakraborty <kauschluss@disroot.org>
+ 
+ obj-y := exynos-mobile.o
++obj-$(CONFIG_HAKIOS_LGA) += hakios_lga.o
+diff --git a/board/samsung/exynos-mobile/exynos-mobile.c b/board/samsung/exynos-mobile/exynos-mobile.c
+index 6b2b152..9327795 100644
+--- a/board/samsung/exynos-mobile/exynos-mobile.c
++++ b/board/samsung/exynos-mobile/exynos-mobile.c
+@@ -23,6 +23,11 @@
+ 
+ DECLARE_GLOBAL_DATA_PTR;
+ 
++#if IS_ENABLED(CONFIG_HAKIOS_LGA)
++/* HakiOS on laguna: the framebuffer read out of the display controller into /chosen (hakios_lga.c) */
++void hk_lga_setup_fdt(void *fdt);
++#endif
++
+ #define lmb_alloc(size, addr) \
+ 	lmb_alloc_mem(LMB_MEM_ALLOC_ANY, SZ_2M, addr, size, LMB_NONE)
+ 
+@@ -47,9 +52,20 @@ struct efi_capsule_update_info update_info = {
+ static struct mm_region exynos_mem_map[CONFIG_NR_DRAM_BANKS + 2] = {
+ 	{
+ 		/* Peripheral MMIO block */
++#if IS_ENABLED(CONFIG_HAKIOS_LGA)
++		/*
++		 * HakiOS on laguna (the Tensor G5 of the Pixel 10 family): one window for the whole SoC, from the
++		 * GIC (0x05880000) through the UFS host (0x3C400000) and the PWM (0x3BD90000) -- Google's own
++		 * silicon, and nothing of it where this board's Exynos window reaches.
++		 */
++		.virt = 0x04000000UL,
++		.phys = 0x04000000UL,
++		.size = 0x3C000000UL,
++#else
+ 		.virt = 0x10000000UL,
+ 		.phys = 0x10000000UL,
+ 		.size = 0x10000000UL,
++#endif
+ 		.attrs = PTE_BLOCK_MEMTYPE(MT_DEVICE_NGNRNE) |
+ 			 PTE_BLOCK_NON_SHARE | PTE_BLOCK_PXN | PTE_BLOCK_UXN,
+ 	},
+@@ -57,7 +73,7 @@ static struct mm_region exynos_mem_map[CONFIG_NR_DRAM_BANKS + 2] = {
+ 
+ struct mm_region *mem_map = exynos_mem_map;
+ 
+-static const char *exynos_prev_bl_get_bootargs(void)
++static __maybe_unused const char *exynos_prev_bl_get_bootargs(void)
+ {
+ 	void *prev_bl_fdt_base = (void *)get_prev_bl_fdt_addr();
+ 	int chosen_node_offset, ret;
+@@ -129,6 +145,8 @@ static void exynos_parse_dram_banks(const void *fdt_base)
+ 	}
+ }
+ 
++/* (the eMMC phones' setup: built only where misc_init_r() runs it; laguna's HakiOS U-Boot has no eMMC and leaves it out) */
++#if IS_ENABLED(CONFIG_MISC_INIT_R)
+ static void exynos_env_setup(void)
+ {
+ 	const char *bootargs = exynos_prev_bl_get_bootargs();
+@@ -294,6 +312,8 @@ static int exynos_fastboot_setup(void)
+ 	return 0;
+ }
+ 
++#endif /* CONFIG_MISC_INIT_R */
++
+ int board_fdt_blob_setup(void **fdtp)
+ {
+ 	/* If internal FDT is not available, use the external FDT instead. */
+@@ -319,6 +339,21 @@ int timer_init(void)
+ 	return 0;
+ }
+ 
++#if IS_ENABLED(CONFIG_HAKIOS_LGA)
++/*
++ * HakiOS on laguna: the bootloader's framebuffer is nowhere written down (no splash or simple-framebuffer node
++ * in any tree of this SoC) -- what it leaves is the display controller, a VeriSilicon DC9x00 with a layer
++ * pointing at the buffer. fdtdec_board_setup() runs at the end of fdtdec_setup, after the tree is found and
++ * before any driver binds (initf_dm); the layer is read raw there (the MMU is off) and put into /chosen's
++ * framebuffer node (hakios_lga.c), or the node is made unbindable when there is none.
++ */
++int fdtdec_board_setup(const void *fdt_blob)
++{
++	hk_lga_setup_fdt((void *)fdt_blob);
++	return 0;
++}
++#endif
++
+ int board_early_init_f(void)
+ {
+ 	exynos_parse_dram_banks(gd->fdt_blob);
+@@ -326,13 +361,28 @@ int board_early_init_f(void)
+ 	return 0;
+ }
+ 
++#if IS_ENABLED(CONFIG_HAKIOS_LGA)
++/* HakiOS on laguna: where the bootloader loaded U-Boot, before U-Boot relocates itself (hakios_lga.c, cmd/hakios.c) */
++extern unsigned long hk_load_base;
++extern char _start[];
++#endif
++
+ int dram_init(void)
+ {
+ 	unsigned int i;
+ 
+-	/* Select the largest RAM bank for U-Boot. */
++#if IS_ENABLED(CONFIG_HAKIOS_LGA)
++	if (hk_load_base == 1)
++		hk_load_base = (unsigned long)_start;
++#endif
++	/*
++	 * Select the largest RAM bank for U-Boot. HakiOS on laguna: of banks of the same size the highest,
++	 * which Android's firmware leaves free (the lowest holds the carve-outs, the bootloader's splash and
++	 * HakiOS's payload at 0xf0000000) -- the Pixel 10 Pro XL has eight of 2 GiB.
++	 */
+ 	for (i = 0; i < CONFIG_NR_DRAM_BANKS; i++) {
+-		if (gd->ram_size < mem_map[i + 1].size) {
++		if (gd->ram_size < mem_map[i + 1].size ||
++		    (IS_ENABLED(CONFIG_HAKIOS_LGA) && gd->ram_size == mem_map[i + 1].size)) {
+ 			gd->ram_base = mem_map[i + 1].phys;
+ 			gd->ram_size = mem_map[i + 1].size;
+ 		}
+@@ -358,6 +408,7 @@ int board_init(void)
+ 	return 0;
+ }
+ 
++#if IS_ENABLED(CONFIG_MISC_INIT_R)
+ int misc_init_r(void)
+ {
+ 	int ret;
+@@ -370,3 +421,4 @@ int misc_init_r(void)
+ 
+ 	return exynos_fastboot_setup();
+ }
++#endif /* CONFIG_MISC_INIT_R */

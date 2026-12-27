@@ -1,3 +1,4 @@
-# devices/tegu/soc.args: the soc_* boot-arguments the kernel reads (tools/soc-args.py); the run scripts add them to the command line.
-# None: the Pixel 9a's SoC is Google Tensor G4 (zumapro), and those arguments are the Qualcomm modem's and IPA's.
-# zumapro's own block addresses are notes for drivers still to be written: soc/zumapro.addrs (made by soc/zumapro-addrs.py).
+# devices/mustang/soc.args: the soc_* boot-arguments the kernel reads (tools/soc-args.py); the run scripts add them to the command line.
+# None: the soc_* arguments are the Qualcomm modem's and IPA's, and the Tensor G5 (laguna) is Google's own
+# silicon -- its blocks' addresses are notes for drivers still to be written: soc/lga.addrs (made by
+# soc/lga-addrs.py out of the phone's own device tree).

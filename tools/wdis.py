@@ -2,7 +2,7 @@
 """wdis.py NAME|ADDR [LEN]: disassemble (Thumb) a function of the BCM4383 firmware, with the map's names for branch targets."""
 import sys, os, struct, bisect
 from capstone import Cs, CS_ARCH_ARM, CS_MODE_THUMB
-FW = os.path.expanduser('~/tegu/hackios-kernel/fw-wifi/')
+FW = os.path.expanduser('~/mustang/hackios-kernel/fw-wifi/')
 BASE = 0x6e0000
 d = open(FW + 'fw_bcmdhd.bin_4383_a3', 'rb').read()
 syms = []

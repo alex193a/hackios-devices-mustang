@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The Pixel 9a's sound recording, fetched over the USB cable while HakiOS runs (usbmux=1, boot-arg rec_sound=N; with
+"""The Pixel 10 Pro XL's sound recording, fetched over the USB cable while HakiOS runs (usbmux=1, boot-arg rec_sound=N; with
 rec_sound_mic=1 what the phone's own two microphones heard -- the AoC's aocmic=S, mic 0 left, mic 1 right): the
 phone's port 8, where the kernel's usbmux (drivers/usb/hakios.akita_usbmux.c) sends drivers/audio/hakios.audio.c's
 recording as it lies ("RWSND001" and its blocks). Then, with OUT.wav, tools/sound.py makes the WAV.

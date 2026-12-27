@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Restart the Pixel 9a while HakiOS runs (usbmux=1), over the USB cable: a connection to the phone's port 2 (into the
+"""Restart the Pixel 10 Pro XL while HakiOS runs (usbmux=1), over the USB cable: a connection to the phone's port 2 (into the
 bootloader, as `adb reboot bootloader`) or port 3 (a normal start into the active slot). The kernel's usbmux
 (drivers/usb/hakios.akita_usbmux.c) syncs the data volume, sets the bootloader's reboot command and resets.
 

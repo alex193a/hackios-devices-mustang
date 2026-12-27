@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The Pixel 9a's screen recording, fetched over the USB cable while HakiOS runs (usbmux=1, boot-arg rec=N): the
+"""The Pixel 10 Pro XL's screen recording, fetched over the USB cable while HakiOS runs (usbmux=1, boot-arg rec=N): the
 phone's port 7, where the kernel's usbmux (drivers/usb/hakios.akita_usbmux.c) sends the ring of frames the framebuffer
 keeps (xnu/files/iokit/Kernel/MiniIOMobileFramebuffer.cpp: one pixel of every N, each frame as the panel began to read
 it, with its time) -- the recording pauses meanwhile and goes on after. Then, with OUT.mp4, tools/recording.py makes the

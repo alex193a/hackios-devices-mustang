@@ -1,22 +1,23 @@
 #!/usr/bin/env python3
-"""The Pixel 9a's new partition table, made and checked ON THE COMPUTER ONLY (INSTALL-PLAN.md, phase 2).
+"""The Pixel 10 Pro XL's new partition table, made and checked ON THE COMPUTER ONLY (INSTALL-PLAN.md, phase 2).
 
-usage: devices/tegu/tools/carve.py BACKUPDIR GIB
-       devices/tegu/tools/carve.py --keep-data BACKUPDIR GIB
+usage: devices/mustang/tools/carve.py BACKUPDIR GIB
+       devices/mustang/tools/carve.py --keep-data BACKUPDIR GIB
 
-BACKUPDIR is what devices/tegu/tools/backup.py made (gpt-sda-head.bin and gpt-sda-tail.bin: LUN 0's first and last
+BACKUPDIR is what devices/mustang/tools/backup.py made (gpt-sda-head.bin and gpt-sda-tail.bin: LUN 0's first and last
 8 blocks, proven against the phone). GIB is darwin's size in GiB (INSTALL-PLAN.md: 24-32 is a reasonable start).
 
 Nothing here touches the phone. It checks that LUN 0's table is still exactly the one this port was planned on
-(tegu_install.py: the unit's size, 34 entries at LBA 2, userdata entry 34 from LBA 2449894 to the last usable block),
-then runs the kernel tree's tools/userdata-carve.py --wipe --entries 64 on a copy of the two files in
-BACKUPDIR/carve/: the table made longer (34 entries used of 64; the room is there and zeros, which that tool checks),
+(mustang_install.py: the unit's size, the entry count at its LBA, userdata's entry from its first LBA to the last usable
+block -- all None until a phone is read, and carve refuses until then), then runs the kernel tree's
+tools/userdata-carve.py --wipe --entries 64 on a copy of the two files in BACKUPDIR/carve/: the table made longer (the
+same entries of 64; the room is there and zeros, which that tool checks),
 userdata shortened, darwin (APFS container type, a new unique GUID) the last GIB of the unit from a 2 MB boundary as
 entry 35 -- sda35 under Android. Both copies of the table are made with their CRCs, read back and checked as a firmware
 would, and that tool refuses unless exactly those two entries differ.
 
 It then checks the result again itself, and writes BACKUPDIR/carve/darwin.json: darwin's entry, GUIDs and LBAs, what
-devices/tegu/tools/darwin-write.py later compares the phone with before it writes anything. Its "protected_blocks"
+devices/mustang/tools/darwin-write.py later compares the phone with before it writes anything. Its "protected_blocks"
 (the Darwin volume at darwin's start, never written once it is there) stays null until phase 4.
 
 What that tool then prints -- the dd commands that put gpt-head.new and gpt-tail.new on the phone, and fastboot -w --
@@ -39,7 +40,7 @@ import sys
 import uuid
 import zlib
 
-import tegu_install as S
+import mustang_install as S
 
 
 def crc(b):
@@ -102,6 +103,10 @@ def main(argv):
     if len(argv) != 2 or not argv[1].isdigit():
         sys.exit(__doc__)
     src, gib = argv[0], int(argv[1])
+    if not S.facts_read():
+        sys.exit('carve: the phone\'s own GPT facts have not been read yet (tools/mustang_install.py: LUN0_BLOCKS, the '
+                 'entries, userdata\'s place are None). Run devices/mustang/pull-boot-info.sh (LUN 0\'s first and last '
+                 'blocks), fill them in, then carve. Nothing made.')
     if not 8 <= gib <= 96:
         sys.exit('carve: %d GiB: darwin is to be 8 to 96 GiB (iOS needs about 9 before its data; userdata keeps the rest)' % gib)
     head = open(os.path.join(src, 'gpt-sda-head.bin'), 'rb').read()
@@ -109,7 +114,7 @@ def main(argv):
     if len(head) != 8 * S.BS or len(tail) != 8 * S.BS:
         sys.exit('carve: gpt-sda-head.bin and gpt-sda-tail.bin are to be 8 blocks each (backup.py makes them)')
     before = planned_on(head, tail)
-    print('carve: LUN 0\'s table is the one this port was planned on (34 entries, userdata sda34 the last)')
+    print('carve: LUN 0\'s table is the one this port was planned on (%d entries, userdata sda%d the last)' % (S.GPT_ENTRIES, S.USERDATA_ENTRY))
 
     work = os.path.join(src, 'carve')
     os.makedirs(work, exist_ok=True)
@@ -129,7 +134,7 @@ def main(argv):
             sys.exit('carve: sb-after.bin is not an f2fs superblock (read it through the dm device, not sda34)')
         fs_blocks = struct.unpack_from('<Q', after, 36)[0]
         if 'shrunk' not in open(os.path.join(S.tree(), 'tools', 'userdata-carve.py')).read():
-            sys.exit('carve: the kernel tree\'s tools/userdata-carve.py needs devices/tegu/tools/userdata-carve-shrunk.patch')
+            sys.exit('carve: the kernel tree\'s tools/userdata-carve.py needs devices/mustang/tools/userdata-carve-shrunk.patch')
     tool = os.path.join(S.tree(), 'tools', 'userdata-carve.py')
     r = subprocess.run([sys.executable, tool] + ([] if keep else ['--wipe']) +
                        ['--entries', str(S.GPT_ENTRIES_AFTER), work, str(gib), 'darwin'])

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """wcallers.py NAME|ADDR: every Thumb BL/B.W in the firmware's RAM text whose target is the function."""
 import sys, os, struct, bisect
-FW = os.path.expanduser('~/tegu/hackios-kernel/fw-wifi/'); BASE = 0x6e0000
+FW = os.path.expanduser('~/mustang/hackios-kernel/fw-wifi/'); BASE = 0x6e0000
 d = open(FW + 'fw_bcmdhd.bin_4383_a3', 'rb').read()
 syms = sorted((int(p[0], 16), p[2]) for p in (l.split() for l in open(FW + 'fw_bcmdhd.map_4383_a3')) if len(p) == 3 and not p[2].endswith('__bcmromfn'))
 addrs = [a for a, _ in syms]

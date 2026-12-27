@@ -1,10 +1,10 @@
 #!/bin/bash
-# devices/tegu/fetch-ipsw.sh: the iOS this port runs -- iOS 27.2 (24B119) for the iPhone 11 (iPhone12,1, n104ap, A13,
+# devices/mustang/fetch-ipsw.sh: the iOS this port runs -- iOS 27.2 (24B119) for the iPhone 11 (iPhone12,1, n104ap, A13,
 # arm64e) -- from Apple's own CDN, checked against the size and SHA-256 ipsw.me lists for it (2026-12-15). Then it puts
-# devices/tegu/sysimage/ios27.2-n104ap.patch into the kernel tree's sysimage/unpack.sh (which knows an IPSW by its size)
+# devices/mustang/sysimage/ios27.2-n104ap.patch into the kernel tree's sysimage/unpack.sh (which knows an IPSW by its size)
 # and says what to run next. The IPSW is yours to download: nothing of Apple's is in this repository.
 #
-#   devices/tegu/fetch-ipsw.sh [DIR]          -> DIR/iPhone12,1_27.2_24B119_Restore.ipsw (default ~/ipsw), 10.98 GB
+#   devices/mustang/fetch-ipsw.sh [DIR]          -> DIR/iPhone12,1_27.2_24B119_Restore.ipsw (default ~/ipsw), 10.98 GB
 set -e -o pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 tree=$(cd "$here/../.." && pwd)
@@ -26,7 +26,7 @@ echo "fetch-ipsw.sh: $f: Apple's 27.2 24B119 for iPhone12,1, checked"
 
 if [ -f "$tree/sysimage/unpack.sh" ] && ! grep -q 24B119 "$tree/sysimage/unpack.sh"; then
 	(cd "$tree" && patch -p1 --forward -s < "$here/sysimage/ios27.2-n104ap.patch") &&
-		echo "fetch-ipsw.sh: sysimage/unpack.sh now knows 27.2 24B119 n104ap (devices/tegu/sysimage/ios27.2-n104ap.patch)"
+		echo "fetch-ipsw.sh: sysimage/unpack.sh now knows 27.2 24B119 n104ap (devices/mustang/sysimage/ios27.2-n104ap.patch)"
 fi
 cat <<EOF
 

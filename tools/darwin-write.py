@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""The Pixel 9a's darwin writer: the kernel tree's tools/darwin-write.py with this phone's darwin (phase 4).
+"""The Pixel 10 Pro XL's darwin writer: the kernel tree's tools/darwin-write.py with this phone's darwin (phase 4).
 
-usage: devices/tegu/tools/darwin-write.py [--table DARWIN.JSON] check|sum|plan|write|zero|selftest ...
-       devices/tegu/tools/darwin-write.py [--table DARWIN.JSON] offline-test GPT-HEAD.NEW
+usage: devices/mustang/tools/darwin-write.py [--table DARWIN.JSON] check|sum|plan|write|zero|selftest ...
+       devices/mustang/tools/darwin-write.py [--table DARWIN.JSON] offline-test GPT-HEAD.NEW
 
 The commands, the refusals and the log are that tool's (its usage below). What changes is darwin itself: the POCO's
-constants are replaced by DARWIN.JSON, which devices/tegu/tools/carve.py made with the new table (default:
-devices/tegu/boot-info/darwin.json, out of git -- copy BACKUPDIR/carve/darwin.json there once that table is on the
-phone): entry 35 of LUN 0 (sda35), its unique GUID, its LBAs. Before any write the phone is read again and must say the
-same, all of it, as that tool checks; the logical unit is checked to be behind the Pixel's UFS controller (13200000.ufs).
+constants are replaced by DARWIN.JSON, which devices/mustang/tools/carve.py made with the new table (default:
+devices/mustang/boot-info/darwin.json, out of git -- copy BACKUPDIR/carve/darwin.json there once that table is on the
+phone): the next entry of LUN 0 (the Pixel 9a's was sda35), its unique GUID, its LBAs -- the phone's own entry number
+a None until a phone is read (tools/mustang_install.py). Before any write the phone is read again and must say the same,
+all of it, as that tool checks; the logical unit is checked to be behind this phone's UFS controller (3c400000.ufs).
 
 "protected_blocks" in DARWIN.JSON is the Darwin volume at darwin's start, which is never written once it is there. It
 is null until phase 4 sets it, and while it is null every write and zero is refused (check, sum and selftest work).
@@ -19,7 +20,7 @@ import json
 import os
 import sys
 
-import tegu_install as S
+import mustang_install as S
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -28,7 +29,7 @@ def load(path):
     try:
         info = json.load(open(path))
     except FileNotFoundError:
-        sys.exit('darwin-write: no %s: darwin is made in phase 3 (devices/tegu/tools/carve.py writes it)' % path)
+        sys.exit('darwin-write: no %s: darwin is made in phase 3 (devices/mustang/tools/carve.py writes it)' % path)
     tool = S.upstream('darwin-write')
     tool.NAME = info['name']
     tool.TYPE = info['type']
@@ -39,6 +40,9 @@ def load(path):
     tool.LAST = info['last_lba']
     tool.BLOCKS = tool.LAST - tool.FIRST + 1
     tool.NODE = '/dev/block/sda%d' % tool.PARTN
+    if not S.facts_read():
+        sys.exit('darwin-write: the phone\'s own GPT facts have not been read yet (tools/mustang_install.py: DARWIN_ENTRY '
+                 'and the rest are None); devices/mustang/pull-boot-info.sh first')
     if (tool.PARTN, tool.LUN, tool.BLOCKS, info['block_size']) != (S.DARWIN_ENTRY, 0, info['blocks'], S.BS):
         sys.exit('darwin-write: %s does not describe sda%d of LUN 0' % (path, S.DARWIN_ENTRY))
     protected = info.get('protected_blocks')

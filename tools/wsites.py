@@ -3,7 +3,7 @@
 written to evsites.txt; `wsites.py FMT ...` looks formats up."""
 import sys, os, struct, bisect, re
 from capstone import Cs, CS_ARCH_ARM, CS_MODE_THUMB
-FW = os.path.expanduser('~/tegu/hackios-kernel/fw-wifi/'); BASE = 0x6e0000; END = 0x78a888
+FW = os.path.expanduser('~/mustang/hackios-kernel/fw-wifi/'); BASE = 0x6e0000; END = 0x78a888
 d = open(FW + 'fw_bcmdhd.bin_4383_a3', 'rb').read()
 allsyms = [(int(p[0], 16) & ~1, p[2]) for p in (l.split() for l in open(FW + 'fw_bcmdhd.map_4383_a3')) if len(p) == 3 and not p[2].endswith('__bcmromfn')]
 ev = {a: n for a, n in allsyms if re.match(r'event_log\d$|event_logn$|event_logv$', n)}
