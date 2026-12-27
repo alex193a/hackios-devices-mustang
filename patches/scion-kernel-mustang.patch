@@ -153,6 +153,22 @@ index de681fb..a410ec6 100644
  	}
  }
  
+diff --git a/drivers/camera/lga/lens/hakios.lga_lens.h b/drivers/camera/lga/lens/hakios.lga_lens.h
+index 0e9ce1d..b3fbade 100644
+--- a/drivers/camera/lga/lens/hakios.lga_lens.h
++++ b/drivers/camera/lga/lens/hakios.lga_lens.h
+@@ -24,7 +24,10 @@
+  * Plain C, run on a computer against a model of the three chips (tools/lga_lens_test.c). Sources: the chips' addresses and
+  * buses are the phone's stock device tree's. Everything else (registers, waits, where the factory's numbers are) was read
+  * from the phone's own camera library by a separate reader, who wrote the facts down; nobody who wrote this file has
+- * opened it. What the reader could not prove is said where it is used. Not run on a phone.
++ * opened it. The Pixel 10 Pro XL's camera library names the same families at the same buses and addresses (LC8981-family
++ * OIS on bus 1 at 0x24, SEM121-family OIS on bus 3 at 0x61, AK73-family actuator on bus 8 at 0x0c and an EEPROM at 0x51),
++ * so its three focusing cameras use these facts; its ultra-wide has an extra actuator (cornerfolk, bus 13 0x0f) that this
++ * driver does not know. What the reader could not prove is said where it is used. Not run on a phone.
+  */
+ #ifndef _HAKIOS_LGA_LENS_H_
+ #define _HAKIOS_LGA_LENS_H_
 diff --git a/drivers/camera/lga/live/hakios.lga_cam_live.c b/drivers/camera/lga/live/hakios.lga_cam_live.c
 index 9da1fa9..c229a6e 100644
 --- a/drivers/camera/lga/live/hakios.lga_cam_live.c
@@ -1568,6 +1584,26 @@ index 0000000..b6fbd1b
 +	printf("bcm4390-test: %d checks, %d failed\n", checks, failed);
 +	return failed != 0;
 +}
+diff --git a/tools/ios27/build-xnu-ios.sh b/tools/ios27/build-xnu-ios.sh
+index 5322382..351a2d9 100755
+--- a/tools/ios27/build-xnu-ios.sh
++++ b/tools/ios27/build-xnu-ios.sh
+@@ -58,9 +58,13 @@ export XNU_FIREHOSE_IOS=$ROOT/tools/ios27/firehose-ios.py XNU_JOBS=$jobs
+ # A kernel for the S9 (STARLTE) without it has no Wi-Fi at all, and says so only in its boot log: so here, as xnu-build.sh does for
+ # the 16.5 profile, the object is made when it is missing (tools/mk-brcmfmac.sh: Linux's brcmfmac sources and FreeBSD's
+ # LinuxKPI, fetched at pinned sums) and the build stops when it cannot be. NOWIFI=1 builds a kernel without it on purpose.
+-# The Pixel 10 (FRANKEL) has another chip of the family and the driver as built for that one ("mk-brcmfmac.sh bcm4383").
++# The Pixel 10 (FRANKEL) and Pixel 10 Pro XL (MUSTANG) have other chips of the family and the driver as built for each
++# ("mk-brcmfmac.sh bcm4383" and "mk-brcmfmac.sh bcm4390").
+ LX_CHIP=
+-[ "${MACHINE_CONFIG:-}" != FRANKEL ] || LX_CHIP=bcm4383
++case "${MACHINE_CONFIG:-}" in
++FRANKEL) LX_CHIP=bcm4383 ;;
++MUSTANG) LX_CHIP=bcm4390 ;;
++esac
+ LX=$ROOT/xnu-deps/build/brcmfmac${LX_CHIP:+-$LX_CHIP}/out/brcmfmac.o
+ if [ "${NOWIFI:-0}" = 1 ]; then
+ 	echo "build-xnu-ios: NOWIFI=1: brcmfmac is NOT linked: this kernel has no Wi-Fi"
 diff --git a/tools/lga-aoc-test.sh b/tools/lga-aoc-test.sh
 index 97d0aa9..194dfc1 100755
 --- a/tools/lga-aoc-test.sh
@@ -2284,6 +2320,216 @@ index a0cd6dd..4626fe5 100644
  	CHECK(b->enable_delay_us == 200000 && b->perst_delay_us == 18000 && a->perst_delay_us == 20000, "the waits Android gives each endpoint");
  	CHECK(a->phy_pa == 0x0c550000 && b->phy_pa == 0x3c550000, "each PHY's program RAM");
  	CHECK(lga_pcie_speed(a, 0) == 4 && lga_pcie_speed(a, 1) == 1 && lga_pcie_speed(a, 4) == 4 && lga_pcie_speed(b, 4) == 2 && lga_pcie_speed(b, 0) == 2,
+diff --git a/tools/mk-brcmfmac.sh b/tools/mk-brcmfmac.sh
+index ad51f68..d7a61e0 100755
+--- a/tools/mk-brcmfmac.sh
++++ b/tools/mk-brcmfmac.sh
+@@ -25,9 +25,11 @@
+ #
+ # The Pixel 10's radio is another chip of the family (the BCM4383), of a generation Linux 7.0.14's brcmfmac does not know:
+ # "bcm4383" builds the same driver with wifi/lx/brcmfmac/patches/bcm4383/*.patch on top (Asahi Linux's work for the chips of that
+-# generation, then ours for this one), in xnu-deps/build/brcmfmac-bcm4383. A kernel has one of the two objects.
++# generation, then ours for this one), in xnu-deps/build/brcmfmac-bcm4383. The Pixel 10 Pro XL's BCM4390 ("bcm4390") reuses
++# those Asahi patches and the tcm window patch, with patches/bcm4390/90-bcm4390.patch, in brcmfmac-bcm4390. A kernel has one of
++# the objects.
+ #
+-# usage: tools/mk-brcmfmac.sh [bcm4383] [fetch]      "fetch" stops when the driver's sources are there
++# usage: tools/mk-brcmfmac.sh [bcm4383|bcm4390] [fetch]      "fetch" stops when the driver's sources are there
+ set -e
+ # macOS's own sha256sum (Darwin 1.0) takes no GNU options (--quiet): shasum, which every Mac has, in its place
+ # (a command on PATH, so that every program this runs finds it too)
+@@ -43,7 +45,9 @@ FREEBSD=15.1
+ FREEBSD_SHA256=cf5762da53fd52e1eaf0f9ceee9bf58cbe314c821031d0d9ffa76823185a89e1
+ ROOT=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
+ CHIP=
+-[ "$1" != bcm4383 ] || { CHIP=$1; shift; }
++case "$1" in
++bcm4383|bcm4390) CHIP=$1; shift ;;
++esac
+ B=$ROOT/xnu-deps/build/brcmfmac${CHIP:+-$CHIP}
+ A=$ROOT/xnu-deps/build/ath11k
+ BRCM=drivers/net/wireless/broadcom/brcm80211
+@@ -55,7 +59,11 @@ archive() {		# archive FILE URL SHA256: here, from mk-ath11k.sh's directory or f
+ 	fetch_archive "$1" "$2" "$3" "$A" || { echo "mk-brcmfmac.sh: no $1 with SHA-256 $3" >&2; exit 1; }
+ }
+ 
+-DRIVER_PATCHES=$(ls "$W"/brcmfmac/patches/*.patch ${CHIP:+"$W"/brcmfmac/patches/$CHIP/*.patch} 2>/dev/null)
++if [ "$CHIP" = bcm4390 ]; then
++	DRIVER_PATCHES="$(ls "$W"/brcmfmac/patches/*.patch) $(ls "$W"/brcmfmac/patches/bcm4383/[0-8][0-9]-*.patch) $(ls "$W"/brcmfmac/patches/bcm4390/*.patch) $(ls "$W"/brcmfmac/patches/bcm4383/91-*.patch)"
++else
++	DRIVER_PATCHES=$(ls "$W"/brcmfmac/patches/*.patch ${CHIP:+"$W"/brcmfmac/patches/$CHIP/*.patch} 2>/dev/null)
++fi
+ BPATCHES=$(cat $DRIVER_PATCHES 2>/dev/null | sha256sum | cut -d' ' -f1)
+ if [ "$(cat src/.release 2>/dev/null)" != "$VERSION $SHA256 $BPATCHES" ]; then
+ 	archive linux-$VERSION.tar.xz https://cdn.kernel.org/pub/linux/kernel/v${VERSION%%.*}.x/linux-$VERSION.tar.xz $SHA256
+@@ -64,7 +72,7 @@ if [ "$(cat src/.release 2>/dev/null)" != "$VERSION $SHA256 $BPATCHES" ]; then
+ 	tar xJf linux-$VERSION.tar.xz -C unpacked --strip-components=1 linux-$VERSION/$BRCM/brcmfmac \
+ 		linux-$VERSION/$BRCM/brcmutil linux-$VERSION/$BRCM/include
+ 	# every file must say itself that it may be used so: the licence is checked, not assumed
+-	for f in $(find unpacked/$BRCM -name '*.[ch]'); do
++	for f in $(find unpacked/$BRCM -name '*.[ch]' ! -name '._*'); do
+ 		case "$(head -3 "$f")" in
+ 		*"SPDX-License-Identifier: ISC"*) ;;
+ 		*) echo "mk-brcmfmac.sh: $f does not carry the licence expected" >&2; exit 1 ;;
+@@ -127,7 +135,7 @@ DRIVER="brcmfmac/pcie brcmfmac/chip brcmfmac/firmware brcmfmac/common brcmfmac/c
+ 	brcmfmac/fwvid brcmfmac/xtlv brcmfmac/wcc/core brcmfmac/cyw/core brcmfmac/bca/core brcmfmac/cfg80211
+ 	brcmfmac/p2p brcmfmac/btcoex brcmfmac/vendor brcmfmac/pno brcmutil/utils brcmutil/d11"
+ CHIPFLAGS=
+-[ "$CHIP" != bcm4383 ] || {
++[ -z "$CHIP" ] || {
+ 	DRIVER="$DRIVER brcmfmac/scan_param brcmfmac/join_param"
+ 	CHIPFLAGS="-include $W/brcmfmac/lx_bcm4383.h"
+ }
+diff --git a/wifi/lx/brcmfmac/patches/bcm4390/90-bcm4390.patch b/wifi/lx/brcmfmac/patches/bcm4390/90-bcm4390.patch
+new file mode 100644
+index 0000000..709fba5
+--- /dev/null
++++ b/wifi/lx/brcmfmac/patches/bcm4390/90-bcm4390.patch
+@@ -0,0 +1,144 @@
++The BCM4390 (the Pixel 10 Pro XL's radio) in Linux 7.0.14's brcmfmac, after Asahi's patches (01 to 46): its chip and PCI IDs,
++its RAM's base, its firmware's name for revision 5 (b1, the only one known: any other finds no firmware and stops), its
++shared area's version 9, and its Wi-Fi power domain asked for while the firmware is written and started. The BCM4361's OTP is not
++looked for in it. ISC, as the files it changes.
++
++Facts from Google's bcmdhd4390 for the Pixel 10 Pro XL (GPL-2.0; read for these facts only, no code taken): chip 0x4390, PCI
++device 0x4390, revision 5 = b1 (its bcmdhd string table: a0/b0/b1 at indices 0, 3, 5), RAM at 0x2a0000 (bcmdhd's fallback
++table for chip 0x4390), the PCIe core's power control at 0xa0c from core revision 68, bits 9 (asked) and 17 (on), versions 5,
++6, 7 and 9 of the shared area taken.
++
++--- a/brcmfmac/chip.c
+++++ b/brcmfmac/chip.c
++@@ -730,6 +730,8 @@ static u32 brcmf_chip_tcm_rambase(struct brcmf_chip_priv *ci)
++ 		return 0x352000;
++ 	case BRCM_CC_4387_CHIP_ID:
++ 		return 0x740000;
+++	case BRCM_CC_4390_CHIP_ID:	/* (HakiOS) */
+++		return 0x2a0000;
++ 	default:
++ 		brcmf_err("unknown chip: %s\n", ci->pub.name);
++ 		break;
++--- a/brcmfmac/pcie.c
+++++ b/brcmfmac/pcie.c
++@@ -84,6 +84,7 @@ BRCMF_FW_CLM_DEF(43752, "brcmfmac43752-pcie");
++ BRCMF_FW_CLM_DEF(4377B3, "brcmfmac4377b3-pcie");
++ BRCMF_FW_CLM_DEF(4378B1, "brcmfmac4378b1-pcie");
++ BRCMF_FW_CLM_DEF(4378B3, "brcmfmac4378b3-pcie");
+++BRCMF_FW_CLM_DEF(4390B1, "brcmfmac4390b1-pcie");	/* (HakiOS) */
++ BRCMF_FW_CLM_DEF(4387C2, "brcmfmac4387c2-pcie");
++ BRCMF_FW_CLM_DEF(4388B0, "brcmfmac4388b0-pcie");
++ BRCMF_FW_CLM_DEF(4388C0, "brcmfmac4388c0-pcie");
++@@ -132,6 +133,7 @@ static const struct brcmf_firmware_mapping brcmf_pcie_fwnames[] = {
++ 	BRCMF_FW_ENTRY(BRCM_CC_4377_CHIP_ID, 0xFFFFFFFF, 4377B3), /* revision ID 4 */
++ 	BRCMF_FW_ENTRY(BRCM_CC_4378_CHIP_ID, 0x0000000F, 4378B1), /* revision ID 3 */
++ 	BRCMF_FW_ENTRY(BRCM_CC_4378_CHIP_ID, 0xFFFFFFE0, 4378B3), /* revision ID 5 */
+++	BRCMF_FW_ENTRY(BRCM_CC_4390_CHIP_ID, 0x00000020, 4390B1), /* (HakiOS) revision 5 is b1; no other is known */
++ 	BRCMF_FW_ENTRY(BRCM_CC_4387_CHIP_ID, 0xFFFFFFFF, 4387C2), /* revision ID 7 */
++ 	BRCMF_FW_ENTRY(BRCM_CC_4388_CHIP_ID, 0x0000000F, 4388B0),
++ 	BRCMF_FW_ENTRY(BRCM_CC_4388_CHIP_ID, 0xFFFFFFF0, 4388C0), /* revision ID 4 */
++@@ -843,8 +845,44 @@ static void brcmf_pcie_attach(struct brcmf_pciedev_info *devinfo)
++ }
++ 
++ 
+++/* (HakiOS) The BCM4390's processor and RAM are in a power domain of their own, which the host asks to be kept on while the
+++ * firmware is written and started, and no longer once it has started: a bit of the PCIe core's power control register, with
+++ * the state of the domain beside it. (The register and its bits are facts read from Google's GPL-2.0 bcmdhd; none of
+++ * its code is here.) What the domain says is only told: a processor that does not start is found by its silence.
+++ */
+++#define LX_PCIE_PWR_CTRL_64		0xa0c
+++#define  LX_PCIE_PWR_WL_ASKED		0x00000200
+++#define  LX_PCIE_PWR_WL_ON		0x00020000
+++
+++static void lx_pcie_wl_power(struct brcmf_pciedev_info *devinfo, bool on)
+++{
+++	u32 val, polls;
+++
+++	if (devinfo->ci->chip != BRCM_CC_4390_CHIP_ID)
+++		return;
+++	if (devinfo->reginfo != &brcmf_reginfo_64) {
+++		pr_err("lx: the BCM4390's PCIe core is older than revision 64: its power domain is not asked for\n");
+++		return;
+++	}
+++	brcmf_pcie_select_core(devinfo, BCMA_CORE_PCIE2);
+++	val = brcmf_pcie_read_pcie32(devinfo, LX_PCIE_PWR_CTRL_64);
+++	val = on ? val | LX_PCIE_PWR_WL_ASKED : val & ~LX_PCIE_PWR_WL_ASKED;
+++	brcmf_pcie_write_pcie32(devinfo, LX_PCIE_PWR_CTRL_64, val);
+++	for (polls = 0; on && polls < 10; polls++) {
+++		val = brcmf_pcie_read_pcie32(devinfo, LX_PCIE_PWR_CTRL_64);
+++		if (val & LX_PCIE_PWR_WL_ON)
+++			break;
+++		msleep(1);
+++	}
+++	pr_err("lx: the BCM4390's Wi-Fi power domain %s: the register reads %#x%s\n", on ? "asked for" : "let go", val,
+++	       on && !(val & LX_PCIE_PWR_WL_ON) ? " (NOT SAID TO BE ON)" : "");
+++}
+++
+++
++ static int brcmf_pcie_enter_download_state(struct brcmf_pciedev_info *devinfo)
++ {
+++	lx_pcie_wl_power(devinfo, true);	/* (HakiOS) */
+++
++ 	if (devinfo->ci->chip == BRCM_CC_43602_CHIP_ID) {
++ 		brcmf_pcie_select_core(devinfo, BCMA_CORE_ARM_CR4);
++ 		brcmf_pcie_write_reg32(devinfo, BRCMF_PCIE_ARMCR4REG_BANKIDX,
++@@ -1810,7 +1848,11 @@ brcmf_pcie_init_share_ram_info(struct brcmf_pciedev_info *devinfo,
++ 
++ 	shared->version = (u8)(shared->flags & BRCMF_PCIE_SHARED_VERSION_MASK);
++ 	brcmf_dbg(PCIE, "PCIe protocol version %d\n", shared->version);
++-	if ((shared->version > BRCMF_PCIE_MAX_SHARED_VERSION) ||
+++	/* (HakiOS) the BCM4390's firmware may say 9: what that adds (aggregated work items, a log area) is only used by a
+++	 * host that asks for it in the shared area, and this one does not. 8 and 10 are not known to be so: refused.
+++	 */
+++	if (((shared->version > BRCMF_PCIE_MAX_SHARED_VERSION) &&
+++	     !(devinfo->ci->chip == BRCM_CC_4390_CHIP_ID && shared->version == 9)) ||
++ 	    (shared->version < BRCMF_PCIE_MIN_SHARED_VERSION)) {
++ 		brcmf_err(bus, "Unsupported PCIE version %d\n",
++ 			  shared->version);
++@@ -2153,7 +2195,9 @@ static int brcmf_pcie_download_fw_nvram(struct brcmf_pciedev_info *devinfo,
++ 	}
++ 	brcmf_dbg(PCIE, "Shared RAM addr: 0x%08x\n", sharedram_addr);
++ 
++-	return (brcmf_pcie_init_share_ram_info(devinfo, sharedram_addr));
+++	err = brcmf_pcie_init_share_ram_info(devinfo, sharedram_addr);
+++	lx_pcie_wl_power(devinfo, false);	/* (HakiOS) */
+++	return err;
++ }
++ 
++ 
++@@ -3063,7 +3107,8 @@ brcmf_pcie_probe(struct pci_dev *pdev, const struct pci_device_id *id)
++ 	timer_setup(&devinfo->timer, brcmf_pcie_fwcon, 0);
++ #endif
++ 
++-	lx_brcmf_identify(devinfo, devinfo->ci->chip, devinfo->ci->chiprev);	/* (HakiOS) */
+++	if (devinfo->ci->chip != BRCM_CC_4390_CHIP_ID)	/* (HakiOS: whose OTP and PMU are elsewhere) */
+++		lx_brcmf_identify(devinfo, devinfo->ci->chip, devinfo->ci->chiprev);	/* (HakiOS) */
++ 	fwreq = brcmf_pcie_prepare_fw_request(devinfo);
++ 	if (!fwreq) {
++ 		ret = -ENOMEM;
++@@ -3274,6 +3319,7 @@ static const struct pci_device_id brcmf_pcie_devid_table[] = {
++ 	BRCMF_PCIE_DEVICE(BRCM_PCIE_43596_DEVICE_ID, CYW),
++ 	BRCMF_PCIE_DEVICE(BRCM_PCIE_4377_DEVICE_ID, WCC_SEED),
++ 	BRCMF_PCIE_DEVICE(BRCM_PCIE_4378_DEVICE_ID, WCC_SEED),
+++	BRCMF_PCIE_DEVICE(BRCM_PCIE_4390_DEVICE_ID, WCC_SEED),	/* (HakiOS) */
++ 	BRCMF_PCIE_DEVICE(BRCM_PCIE_4387_DEVICE_ID, WCC_SEED),
++ 	BRCMF_PCIE_DEVICE(BRCM_PCIE_4388_DEVICE_ID, WCC_SEED),
++ 	BRCMF_PCIE_DEVICE(BRCM_PCIE_43752_DEVICE_ID, WCC_SEED),
++--- a/include/brcm_hw_ids.h
+++++ b/include/brcm_hw_ids.h
++@@ -58,6 +58,7 @@
++ #define BRCM_CC_43752_CHIP_ID		43752
++ #define BRCM_CC_4377_CHIP_ID		0x4377
++ #define BRCM_CC_4378_CHIP_ID		0x4378
+++#define BRCM_CC_4390_CHIP_ID		0x4390
++ #define BRCM_CC_4387_CHIP_ID		0x4387
++ #define BRCM_CC_4388_CHIP_ID		0x4388
++ #define CY_CC_4373_CHIP_ID		0x4373
++@@ -102,6 +103,7 @@
++ #define BRCM_PCIE_43752_DEVICE_ID	0x449d
++ #define BRCM_PCIE_4377_DEVICE_ID	0x4488
++ #define BRCM_PCIE_4378_DEVICE_ID	0x4425
+++#define BRCM_PCIE_4390_DEVICE_ID	0x4390
++ #define BRCM_PCIE_4387_DEVICE_ID	0x4433
++ #define BRCM_PCIE_4388_DEVICE_ID	0x4434
++ #define CY_PCIE_54591_DEVICE_ID		0x4417
 diff --git a/xnuloader/devicetree.c b/xnuloader/devicetree.c
 index 4804a40..694b608 100644
 --- a/xnuloader/devicetree.c

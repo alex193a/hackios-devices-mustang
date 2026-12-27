@@ -78,6 +78,11 @@ Power: an SLG51002 at I2C 7 0x75 (pad 8) has LDO 1..8 at 2850/2850/2900/2900/285
 PP3200_CAM_BB (RT6160, pad 9), PP1350_CAM (pad 15), PP2200_RCAM_ANA (pad 2), PP0950_RCAM (pad 5), L22S_CAMIO 1.85 V (LDO 22S).
 Each module's power sequence lists its rails, pads and delays (module_power_seq@0 main, @2 ultra-wide, @3 telephoto, @4 front).
 
+Lenses: the camera library names the same families and addresses as the Pixel 10's: main `ois-djinn` is LC8981-family
+(bus 1, 0x24), telephoto `ois-humbaba` SEM121-family (bus 3, 0x61), front `act-cornerfolk-taotie-front` AK73-family (bus 8,
+0x0c) with its EEPROM at 0x51; the ultra-wide has an extra actuator `act-cornerfolk-taotie-uw` at bus 13, 0x0f and an
+EEPROM at 0x50, and the main EEPROM is at bus 1, 0x24. The stock main sensor and lens are on I3C.
+
 Flash: `flash-lm3644` on I2C bus 7 (`lsioe_cli7_i2c`), 0x63, enable `lsios` pad 22 (the common driver's bus,
 address and pad already match).
 

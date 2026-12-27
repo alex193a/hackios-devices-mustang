@@ -56,7 +56,7 @@ same shape with this phone's differences.
 | `STATUS.md` | the phone's facts, what was read and where it came from (2026-12-27) |
 | `drivers/input/` | the phone's own Synaptics TCM touch driver (`hakios.mustang_touch.c`, `mustang_touch=N`) |
 | `tools/` | the backup, carve and iOS tools of the earlier port; still useful for the phone's storage facts (`tests/install-tools-test.py` passes on the real GPT) |
-| `patches/scion-kernel-mustang.patch` | the kernel-side mustang support (loader platform `mustang`, `mkxnuimg` target, board check, the `google,mtea` panel in the lga panel tables and test (brightness, sleep/wake and its long 60/120 Hz feature sequences for DVT1+), `LGA_TOUCH_BUS` needing `LGA_AOC` alone so the phone's touch driver can use it, the AoC firmware told this phone's board id 0x70503, its Wi-Fi port given generation 3 and 0x51 credits, the mustang camera table and SLG51002/OIS rail support, and the BCM4390 phone-side files/identity for Wi-Fi and Bluetooth), applied to scion-kernel |
+| `patches/scion-kernel-mustang.patch` | the kernel-side mustang support (loader platform `mustang`, `mkxnuimg` target, board check, the `google,mtea` panel in the lga panel tables and test (brightness, sleep/wake and its long 60/120 Hz feature sequences for DVT1+), `LGA_TOUCH_BUS` needing `LGA_AOC` alone so the phone's touch driver can use it, the AoC firmware told this phone's board id 0x70503, its Wi-Fi port given generation 3 and 0x51 credits, the mustang camera table and SLG51002/OIS rail support, the BCM4390 phone-side files/identity and brcmfmac `bcm4390` patch/build), applied to scion-kernel |
 | `patches/scion-soc-lga-mustang.patch` | the shim chooser's row for mustang's key pads, applied to socs/lga |
 
 ## The hardware
@@ -102,5 +102,5 @@ make kernel        # and: make loader; then devices/mustang/mkimage.sh -k hakios
 - the Synaptics TCM touch driver is written (`drivers/input/hakios.mustang_touch.c`; not run on a phone);
   the panel's `google,mtea` is in the tables (brightness, sleep/wake, identity) and its 60/120 Hz switch
   is sent for DVT1 and later (the prototypes are refused);
-- the Pixel 10 Pro XL's own camera power/ID table is written (host-tested, not run); its camera modes, settings tables and lens chips are still the Pixel 10's; its sensor registry confirms the same four sensor chips (plus two not read); its audio board is not checked against the lga drivers; the BCM4390 still needs its burst into brcmfmac's shared chip tables;
+- the Pixel 10 Pro XL's own camera power/ID table is written (host-tested, not run); its camera modes and settings tables are still the Pixel 10's, while its lens/OIS families and addresses match the Pixel 10's (an extra UW actuator is not driven); its sensor registry confirms the same four sensor chips (plus two not read); its audio board is not checked against the lga drivers; the BCM4390 has its brcmfmac patch/build variant (not compiled or run yet);
 - nothing has run on a phone: the boot loader is locked, and unlocking wipes it.
