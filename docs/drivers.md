@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT-0 -->
-# The Pixel 10's drivers: how each is built, looked at, used, and what comes before it
+# The Pixel 10 Pro XL's drivers: how each is built, looked at, used, and what comes before it
 
 **None of these has run on a phone.** The page of each in scion-kernel (`docs/pixel10-*.md`) has its steps and what the log says; this
 table is what the device repository owes each: the setting that builds it, the arguments of its first look, those of daily use, and what
@@ -34,8 +34,8 @@ drivers marked F are in `mustang_ufs_defconfig` alone, because they read files o
 | Root in RAM F | `RAM_ROOT`, `USB_DISK` | `-R usb` | (`-R ram:NAME`: safe start) | the USB log; `usb disk:` finds the computer | |
 | iOS's partition encrypted F | `LGA_GSA`, `UFS_ENCRYPT_GSA` | `lga_gsa=1`, 2, then 3 with `ufs_native_encrypt=3` | none yet | a written partition of iOS's own, first without it | no |
 | Keys | `LGA_KEYS` | `lga_gpio=1 lga_keys=1` | on with `lga_gpio=1` | right name for each press | both |
-| Touch | `LGA_TOUCH` | `lga_touch=1`, then 2 | `lga_touch=3` | fingers in the log at the right places | daily |
-| Touch beside the always-on core F | `LGA_TOUCH_BUS` | with `lga_aoc=5 lga_touch=2` | the same as sound | touch alone, and the core alone | no |
+| Touch | `MUSTANG_TOUCH` (the phone's own: `devices/mustang/drivers/input/hakios.mustang_touch.c`; the Pixel 10's FocalTech `LGA_TOUCH` is left out) | `mustang_touch=1`, then 2 | `mustang_touch=3` (on `mkimage.sh`'s command line: the device's argument has no CONFIG_ symbol here) | the chip's identify and application info (`=1`); fingers in the log at the right places (`=2`) | daily (`mustang_touch=3` given by hand until the catalogue knows it) |
+| Touch beside the always-on core F | `LGA_TOUCH_BUS` | with `lga_aoc=5 mustang_touch=2` | the same as sound | touch alone, and the core alone | no |
 | Motion, light, compass | `LGA_SENSORS` | `lga_sensors=1 lga_sensors_chips=3` | `lga_sensors=3` | `=2`: flat on a table reads one g. Off supplies: `lga_sensors_power=1`. **Not with `lga_aoc=4` or 5** | daily |
 | Vibration | `LGA_HAPTIC` | `lga_i2c=3 lga_haptic=3` | on with `lga_i2c=3` | the chip's number | daily |
 | Flashlight | `LGA_FLASH` | `lga_flash=1`, then 2 | `lga_flash=3` | each LED lit once | no |

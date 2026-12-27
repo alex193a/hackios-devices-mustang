@@ -1,0 +1,9 @@
+# devices/mustang/drivers/input/conf: the Pixel 10 Pro XL's own input drivers (docs/porting/drivers.md).
+
+driver MUSTANG_TOUCH
+	default n
+	file    bsd/dev/hakios.mustang_touch.c
+	requires LGA_CPM LGA_GPIO LGA_SPI
+	help    the Pixel 10 Pro XL's touch screen: a Synaptics TCM (TouchComm v1) on lsion SPI bus 20, polled; read
+	help    only of the PMIC (mustang_touch=N: 1 a look at the chip and its application info, 2 the fingers to the
+	help    log, 3 to iOS). Never switches a supply or drives the reset line. Not run on a phone

@@ -13,8 +13,8 @@ to laguna; commits up to `62ca954`). It now uses Scion's base: [Scion-Project/sc
 [Scion-Project/scion-soc-lga] (`socs/lga`: the Tensor G5's drivers, `socs/lga/configs/lga.config`, the boot
 shim `socs/lga/shim`) and this repository as `devices/mustang`. The U-Boot board files, the lga address layer
 and the loader patch of the earlier route are in git history, not in the tree: the SoC layer is `socs/lga`'s now.
-The kernel-side mustang changes (loader platform `mustang`, `mkxnuimg.py` target, the board check, the shim
-chooser row) are in `patches/`.
+The kernel-side mustang changes (loader platform `mustang`, `mkxnuimg.py` target, the board check, the `google,mtea`
+panel, `LGA_TOUCH_BUS` needing only `LGA_AOC`, the shim chooser row) are in `patches/`.
 
 ## 2026-12-27, the phone's own facts (read in Android, read only)
 
@@ -83,8 +83,10 @@ chooser row) are in `patches/`.
 
 1. Unlock the bootloader (it erases the phone: `fastboot flashing unlock`), then `pull-firmware.sh` with its
    real list.
-2. Write the Synaptics TCM touch driver (TouchComm v1 on lga SPI 20 with its reset pin and supplies) in
-   `devices/mustang/drivers/input/`.
+2. The Synaptics TCM touch driver is written (`devices/mustang/drivers/input/hakios.mustang_touch.c`,
+   `mustang_touch=N`, needs lga_cpm/lga_gpio/lga_spi) but not compiled in a kernel or run on a phone;
+   `mustang_ufs.config` builds LGA_TOUCH_BUS for it (the patch relaxes that driver's requirement from
+   LGA_TOUCH to LGA_AOC).
 3. Build the loader/kernel with the patches, make an image with `mkimage.sh`, run `run.sh`.
 4. The `google,mtea` panel is in the panel tables (`patches/scion-kernel-mustang.patch`: 1344 x 2992, DSC,
    brightness 492..13418 normal / 13419..16383 HBM, sleep/wake) and tested on the host; its 60/120 Hz rate

@@ -54,8 +54,9 @@ same shape with this phone's differences.
 | `docs/drivers.md` | every lga driver: the setting that builds it, the arguments of its first look and of daily use |
 | `docs/stock-device-tree-facts.md` | the Pixel 10 Pro XL's own hardware facts, from its live device tree |
 | `STATUS.md` | the phone's facts, what was read and where it came from (2026-12-27) |
+| `drivers/input/` | the phone's own Synaptics TCM touch driver (`hakios.mustang_touch.c`, `mustang_touch=N`) |
 | `tools/` | the backup, carve and iOS tools of the earlier port; still useful for the phone's storage facts (`tests/install-tools-test.py` passes on the real GPT) |
-| `patches/scion-kernel-mustang.patch` | the kernel-side mustang support (loader platform `mustang`, `mkxnuimg` target, board check, the `google,mtea` panel in the lga panel tables and test), applied to scion-kernel |
+| `patches/scion-kernel-mustang.patch` | the kernel-side mustang support (loader platform `mustang`, `mkxnuimg` target, board check, the `google,mtea` panel in the lga panel tables and test, `LGA_TOUCH_BUS` needing `LGA_AOC` alone so the phone's touch driver can use it), applied to scion-kernel |
 | `patches/scion-soc-lga-mustang.patch` | the shim chooser's row for mustang's key pads, applied to socs/lga |
 
 ## The hardware
@@ -98,7 +99,8 @@ make kernel        # and: make loader; then devices/mustang/mkimage.sh -k hakios
 
 ## What is not done yet
 
-- a driver for the Synaptics TCM on SPI 20 is not written (the lga touch driver is FocalTech); the panel's
-  `google,mtea` is in the tables (brightness, sleep/wake, identity) but its 60/120 Hz switch is not sent yet;
+- the Synaptics TCM touch driver is written (`drivers/input/hakios.mustang_touch.c`; not run on a phone);
+  the panel's `google,mtea` is in the tables (brightness, sleep/wake, identity) but its 60/120 Hz switch is
+  not sent yet;
 - the Pixel 10 Pro XL's own camera/audio/sensor boards are not checked against the lga drivers;
 - nothing has run on a phone: the boot loader is locked, and unlocking wipes it.

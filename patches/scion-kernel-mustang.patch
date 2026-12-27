@@ -140,6 +140,24 @@ index 274d6ab..e61428f 100644
  }
  
  /* the commands that put a panel to sleep or wake it. They are the standard ones on both panels and differ only in the
+diff --git a/drivers/input/conf b/drivers/input/conf
+index 2a4c6dc..477bf17 100644
+--- a/drivers/input/conf
++++ b/drivers/input/conf
+@@ -46,10 +46,11 @@ driver LGA_TOUCH
+ 
+ driver LGA_TOUCH_BUS
+ 	file    bsd/dev/hakios.lga_touch_bus.c
+-	requires LGA_TOUCH LGA_AOC
++	requires LGA_AOC
+ 	default n
+ 	help    the bus of the Pixel 10's touch screen, asked of the always-on core once its firmware runs (lga_aoc=5) and again
+-	help    after each of its restarts; for LGA_TOUCH, nothing of its own. Not run on a phone
++	help    after each of its restarts; for any touch driver on the lga bus 20 (LGA_TOUCH, MUSTANG_TOUCH), nothing of its
++	help    own. Not run on a phone
+ 
+ driver LGA_SENSORS
+ 	file    bsd/dev/hakios.lga_sensors.c
 diff --git a/drivers/soc/lga/board/hakios.lga_board.h b/drivers/soc/lga/board/hakios.lga_board.h
 index 1fc4ff0..13e39d4 100644
 --- a/drivers/soc/lga/board/hakios.lga_board.h
