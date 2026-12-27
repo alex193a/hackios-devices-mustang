@@ -56,7 +56,7 @@ same shape with this phone's differences.
 | `STATUS.md` | the phone's facts, what was read and where it came from (2026-12-27) |
 | `drivers/input/` | the phone's own Synaptics TCM touch driver (`hakios.mustang_touch.c`, `mustang_touch=N`) |
 | `tools/` | the backup, carve and iOS tools of the earlier port; still useful for the phone's storage facts (`tests/install-tools-test.py` passes on the real GPT) |
-| `patches/scion-kernel-mustang.patch` | the kernel-side mustang support (loader platform `mustang`, `mkxnuimg` target, board check, the `google,mtea` panel in the lga panel tables and test, `LGA_TOUCH_BUS` needing `LGA_AOC` alone so the phone's touch driver can use it, the AoC firmware told this phone's board id 0x70503), applied to scion-kernel |
+| `patches/scion-kernel-mustang.patch` | the kernel-side mustang support (loader platform `mustang`, `mkxnuimg` target, board check, the `google,mtea` panel in the lga panel tables and test, `LGA_TOUCH_BUS` needing `LGA_AOC` alone so the phone's touch driver can use it, the AoC firmware told this phone's board id 0x70503, its Wi-Fi port given generation 3 and 0x51 credits), applied to scion-kernel |
 | `patches/scion-soc-lga-mustang.patch` | the shim chooser's row for mustang's key pads, applied to socs/lga |
 
 ## The hardware

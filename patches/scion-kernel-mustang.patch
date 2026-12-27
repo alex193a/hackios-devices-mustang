@@ -224,10 +224,10 @@ index 3fdf318..47f83ec 100644
  	now_runs(true);
  	why = state_is(AOC_ASK_START, AOC_RUNNING, "started");
 diff --git a/drivers/soc/lga/board/hakios.lga_board.h b/drivers/soc/lga/board/hakios.lga_board.h
-index 1fc4ff0..c69193d 100644
+index 1fc4ff0..cddb51e 100644
 --- a/drivers/soc/lga/board/hakios.lga_board.h
 +++ b/drivers/soc/lga/board/hakios.lga_board.h
-@@ -10,20 +10,69 @@
+@@ -10,20 +10,63 @@
  #define HAKIOS_LGA_BOARD_H
  
  #include <stdbool.h>
@@ -235,34 +235,39 @@ index 1fc4ff0..c69193d 100644
  #include <string.h>
  #include <pexpert/device_tree.h>
  
++/* the loader names the phone it started on in /arm-io's device_type: platforms/frankel.c, platforms/mustang.c */
+ static inline bool
+-lga_board_is_phone(void)
++lga_board_named(const char *name)
+ {
+-	static const char phone[] = "frankel";
+ 	DTEntry node;
+ 	void const *prop;
+ 	unsigned int size;
++	unsigned int n = (unsigned int)strlen(name) + 1;
+ 
+ 	return SecureDTLookupEntry(NULL, "/arm-io", &node) == kSuccess &&
+ 	       SecureDTGetProperty(node, "device_type", &prop, &size) == kSuccess &&
+-	       size >= sizeof(phone) && memcmp(prop, phone, sizeof(phone)) == 0;
++	       size >= n && memcmp(prop, name, n) == 0;
++}
++
 +static inline bool
 +lga_board_is_a_phone(void)
 +{
-+	/* the loader names the phone it started on in /arm-io's device_type: platforms/frankel.c, platforms/mustang.c */
-+	static const char phones[] = "frankel\0mustang";
-+	DTEntry node;
-+	void const *prop;
-+	unsigned int size;
-+
-+	if (SecureDTLookupEntry(NULL, "/arm-io", &node) != kSuccess ||
-+	    SecureDTGetProperty(node, "device_type", &prop, &size) != kSuccess) {
-+		return false;
-+	}
-+	for (unsigned at = 0; at < sizeof(phones); at += (unsigned)strlen(phones + at) + 1) {
-+		const char *p = phones + at;
-+		unsigned int n = (unsigned)strlen(p) + 1;
-+		if (size >= n && memcmp(prop, p, n) == 0) {
-+			return true;
-+		}
-+	}
-+	return false;
++	return lga_board_named("frankel") || lga_board_named("mustang");
 +}
 +
- static inline bool
- lga_board_is_phone(void)
- {
--	static const char phone[] = "frankel";
++static inline bool
++lga_board_is_phone(void)
++{
 +	return lga_board_is_a_phone();
++}
++
++static inline bool
++lga_board_is_mustang(void)
++{
++	return lga_board_named("mustang");
 +}
 +
 +/*
@@ -278,20 +283,8 @@ index 1fc4ff0..c69193d 100644
 +		{ "frankel", 0x00070303u, 0x00010000u },
 +		{ "mustang", 0x00070503u, 0x00010000u },
 +	};
- 	DTEntry node;
- 	void const *prop;
- 	unsigned int size;
- 
--	return SecureDTLookupEntry(NULL, "/arm-io", &node) == kSuccess &&
--	       SecureDTGetProperty(node, "device_type", &prop, &size) == kSuccess &&
--	       size >= sizeof(phone) && memcmp(prop, phone, sizeof(phone)) == 0;
-+	if (SecureDTLookupEntry(NULL, "/arm-io", &node) != kSuccess ||
-+	    SecureDTGetProperty(node, "device_type", &prop, &size) != kSuccess) {
-+		return false;
-+	}
 +	for (unsigned i = 0; i < sizeof(phones) / sizeof(phones[0]); i++) {
-+		unsigned int n = (unsigned)strlen(phones[i].name) + 1;
-+		if (size >= n && memcmp(prop, phones[i].name, n) == 0) {
++		if (lga_board_named(phones[i].name)) {
 +			*board = phones[i].board;
 +			*rev = phones[i].rev;
 +			return true;
@@ -301,6 +294,74 @@ index 1fc4ff0..c69193d 100644
  }
  
  #endif /* HAKIOS_LGA_BOARD_H */
+diff --git a/drivers/soc/lga/pcie/hakios.lga_pcie.c b/drivers/soc/lga/pcie/hakios.lga_pcie.c
+index 2974a51..e9fc116 100644
+--- a/drivers/soc/lga/pcie/hakios.lga_pcie.c
++++ b/drivers/soc/lga/pcie/hakios.lga_pcie.c
+@@ -38,6 +38,7 @@
+ #include <pexpert/pexpert.h>
+ #include <sys/hakios.log.h>
+ #include <sys/hakios.xnu.h>
++#include "hakios.lga_board.h"
+ #include "hakios.lga_cpm.h"
+ #include "hakios.lga_gpio.h"
+ #include "hakios.lga_pcie.h"
+@@ -50,6 +51,7 @@
+ /* one port: its mappings, how its parts are reached (each function below gets this as its context), and how far it is */
+ struct port {
+ 	const struct lga_pcie_port *facts;
++	struct lga_pcie_port mine;              /* the facts this phone's tree gives the port (lga_pcie_port_for) */
+ 	unsigned nr;
+ 	vm_offset_t sii, top, phy, dbi, atu, cfg;
+ 	struct lga_pcie_hw hw;
+@@ -169,10 +171,11 @@ prepare(unsigned nr)
+ 		return false;
+ 	}
+ 	struct port *p = &ports[nr];
+-	const struct lga_pcie_port *f = &lga_pcie_ports[nr];
+ 	if (p->facts != NULL) {
+ 		return true;
+ 	}
++	p->mine = lga_pcie_port_for(nr, lga_board_is_mustang());
++	const struct lga_pcie_port *f = &p->mine;
+ 	p->nr = nr;
+ 	p->sii = ml_io_map((vm_offset_t)f->sii_pa, LGA_PCIE_SII_SIZE);
+ 	p->top = ml_io_map((vm_offset_t)f->top_pa, LGA_PCIE_TOP_SIZE);
+diff --git a/drivers/soc/lga/pcie/hakios.lga_pcie_ports.h b/drivers/soc/lga/pcie/hakios.lga_pcie_ports.h
+index 8c6caba..9f78b2a 100644
+--- a/drivers/soc/lga/pcie/hakios.lga_pcie_ports.h
++++ b/drivers/soc/lga/pcie/hakios.lga_pcie_ports.h
+@@ -6,7 +6,8 @@
+  *   port 1   HSIO_S   Wi-Fi (Broadcom's BCM4383: the driver Google's image loads for this phone, bcmdhd4383, says which;
+  *            the stock tree does not). Its regulator enable is a pad of its own, and its auxiliary clock is switched by
+  *            the secure monitor, not the CPM. The frankel overlay holds it to generation 2 and gives it fewer receive
+- *            credits than the tree under it does
++ *            credits (0x49) than the tree under it does; mustang's own tree has generation 3 and 0x51 (its live FDT's
++ *            max-link-speed = <3>, google,posted-rx-q-data-credits = <0x51>): lga_pcie_port_for() applies that
+  *
+  * Sources: the phone's stock device tree (Google's factory image CP3A.261005.005: pcie@c500000, pcie@3c500000, the
+  * frankel overlay's two fragments on them, hsion_resets, hsios_resets, the two *_pcie_pd domains); the time from Wi-Fi's
+@@ -57,6 +58,20 @@ static const struct lga_pcie_port lga_pcie_ports[LGA_PCIE_PORTS] = {
+ 	  LGA_GPIO_HSIOS, 0x0b, 0x0d, 200000, 18000, 1, 2, true, 0x49 },
+ };
+ 
++/* a port's facts for a phone: mustang's own tree gives its Wi-Fi port generation 3 and 0x51 credits; the table above is
++ * frankel's (generation 2 and 0x49). The other port is the same on both. */
++static inline struct lga_pcie_port
++lga_pcie_port_for(unsigned nr, bool mustang)
++{
++	struct lga_pcie_port p = lga_pcie_ports[nr < LGA_PCIE_PORTS ? nr : 0];
++
++	if (mustang && nr == 1) {
++		p.max_speed = 3;
++		p.rx_data_credits = 0x51;
++	}
++	return p;
++}
++
+ /* the generation a link is trained to at most: the one asked for (the modem's boot ROM only knows the first), never above the port's */
+ static inline uint8_t
+ lga_pcie_speed(const struct lga_pcie_port *p, uint8_t asked)
 diff --git a/mkxnuimg.py b/mkxnuimg.py
 index ac4fe5c..d22e3cd 100755
 --- a/mkxnuimg.py
@@ -524,6 +585,25 @@ index 381e1a6..9430995 100644
  		}
  	}
  
+diff --git a/tools/lga_pcie_test.c b/tools/lga_pcie_test.c
+index a0cd6dd..4626fe5 100644
+--- a/tools/lga_pcie_test.c
++++ b/tools/lga_pcie_test.c
+@@ -560,6 +560,14 @@ facts(void)
+ 		              .lanes = b->lanes, .max_speed = b->max_speed };
+ 	CHECK(dwc_params_ok(&c) && b->max_speed == 2 && a->max_speed == 4, "numbers the shared core takes");
+ 	CHECK(a->rx_data_credits == 0x51 && b->rx_data_credits == 0x49, "frankel's Wi-Fi port has fewer receive credits");
++	{
++		const struct lga_pcie_port m = lga_pcie_port_for(1, true), f = lga_pcie_port_for(1, false);
++
++		CHECK(m.max_speed == 3 && m.rx_data_credits == 0x51, "mustang's Wi-Fi port: generation 3 and 0x51 credits");
++		CHECK(f.max_speed == 2 && f.rx_data_credits == 0x49, "frankel's Wi-Fi port: generation 2 and 0x49 credits");
++		CHECK(lga_pcie_port_for(0, true).max_speed == 4 && lga_pcie_port_for(0, true).rx_data_credits == 0x51,
++		    "the modem's port is the same on both phones");
++	}
+ 	CHECK(b->enable_delay_us == 200000 && b->perst_delay_us == 18000 && a->perst_delay_us == 20000, "the waits Android gives each endpoint");
+ 	CHECK(a->phy_pa == 0x0c550000 && b->phy_pa == 0x3c550000, "each PHY's program RAM");
+ 	CHECK(lga_pcie_speed(a, 0) == 4 && lga_pcie_speed(a, 1) == 1 && lga_pcie_speed(a, 4) == 4 && lga_pcie_speed(b, 4) == 2 && lga_pcie_speed(b, 0) == 2,
 diff --git a/xnuloader/devicetree.c b/xnuloader/devicetree.c
 index 4804a40..694b608 100644
 --- a/xnuloader/devicetree.c

@@ -73,6 +73,14 @@ The four lwis camera nodes of the live tree (the common lga camera table is the 
 Flash: `flash-lm3644` on I2C bus 7 (`lsioe_cli7_i2c`), 0x63, enable `lsios` pad 22 (the common driver's bus,
 address and pad already match).
 
+## PCIe ports
+
+Both `google,lga-pcie` ports at the same addresses as every lga; this phone's own tree:
+- port 0 (modem, `pcie@c500000`): 1 lane, max-link-speed 4, 0x51 receive credits, PERST# `hsion` pad 2.
+- port 1 (Wi-Fi, `pcie@3c500000`): 1 lane, **max-link-speed 3**, **0x51 receive credits** (the Pixel 10 overlay
+  gives 2 and 0x49), `google,skip-link-equalization`, PERST# `hsios` pad 11, regulator enable `hsios` pad 13
+  (`wl_reg_on`), aux clock 0x10, PHY firmware clock; `android,bcmdhd_wlan` with `ch-num = 1`.
+
 ## Always-on core
 
 `aoc@9000000` (`google,aoc`, memory at 0x8d200000) is told the board's numbers at start: this phone's own tree has
