@@ -102,5 +102,5 @@ make kernel        # and: make loader; then devices/mustang/mkimage.sh -k hakios
 - the Synaptics TCM touch driver is written (`drivers/input/hakios.mustang_touch.c`; not run on a phone);
   the panel's `google,mtea` is in the tables (brightness, sleep/wake, identity) but its 60/120 Hz switch is
   not sent yet;
-- the Pixel 10 Pro XL's own camera/audio/sensor boards are not checked against the lga drivers;
+- the Pixel 10 Pro XL's own camera power/ID table is written (host-tested, not run); its camera modes, settings tables and lens chips are still the Pixel 10's, and its audio/sensor boards are not checked against the lga drivers;
 - nothing has run on a phone: the boot loader is locked, and unlocking wipes it.

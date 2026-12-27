@@ -1,3 +1,494 @@
+diff --git a/drivers/camera/lga/factory/hakios.lga_cam_factory.c b/drivers/camera/lga/factory/hakios.lga_cam_factory.c
+index a0e9f71..f35dacd 100644
+--- a/drivers/camera/lga/factory/hakios.lga_cam_factory.c
++++ b/drivers/camera/lga/factory/hakios.lga_cam_factory.c
+@@ -42,7 +42,7 @@ hakios_lga_cam_factory(const struct lga_cam_board *board, unsigned cam)
+ 	static struct lga_factory_raw raw;              /* (the thread's: too much for its stack) */
+ 	static struct lga_factory_facts f;
+ 	const uint32_t may = allowed();
+-	const struct lga_cam_part *part = lga_cam_part(cam);
++	const struct lga_cam_part *part = lga_cam_part_for(cam, board->mustang);
+ 	const struct lga_cam_mode *mode = lga_cam_mode(cam);
+ 	enum lga_factory_doubt white, grid;
+ 	const char *why;
+diff --git a/drivers/camera/lga/hakios.lga_cam_board.c b/drivers/camera/lga/hakios.lga_cam_board.c
+index 24dba81..bf3fa2c 100644
+--- a/drivers/camera/lga/hakios.lga_cam_board.c
++++ b/drivers/camera/lga/hakios.lga_cam_board.c
+@@ -19,6 +19,7 @@
+ #include <sys/hakios.xnu.h>
+ #include "hakios.cpm_msg.h"
+ #include "hakios.lga_cam_board.h"
++#include "hakios.lga_board.h"
+ #include "hakios.lga_cpm.h"
+ #include "hakios.lga_gpio.h"
+ #include "hakios.lga_i2c.h"
+@@ -143,6 +144,8 @@ static struct lga_cam_board board = {
+ struct lga_cam_board *
+ hakios_lga_cam_board(void)
+ {
++	board.mustang = lga_board_is_mustang();
++	power.slg.mustang = board.mustang;
+ 	return &board;
+ }
+ 
+@@ -158,9 +161,9 @@ hakios_lga_cam_board_rest(void)
+ 		}
+ 	}
+ 	for (unsigned cam = 0; why == NULL && cam < LGA_CAMS; cam++) {
+-		why = reset(NULL, lga_cam_part(cam), false);
++		why = reset(NULL, lga_cam_part_for(cam, lga_board_is_mustang()), false);
+ 		if (why == NULL) {
+-			why = pad_out(LGA_GPIO_LSIOS, lga_cam_part(cam)->mclk_pad, false);
++			why = pad_out(LGA_GPIO_LSIOS, lga_cam_part_for(cam, lga_board_is_mustang())->mclk_pad, false);
+ 		}
+ 	}
+ 	if (why == NULL) {
+diff --git a/drivers/camera/lga/hakios.lga_cam_capture.c b/drivers/camera/lga/hakios.lga_cam_capture.c
+index cf59f4b..1c152ba 100644
+--- a/drivers/camera/lga/hakios.lga_cam_capture.c
++++ b/drivers/camera/lga/hakios.lga_cam_capture.c
+@@ -117,7 +117,7 @@ hakios_lga_cam_capture(struct lga_cam_board *board, unsigned cam)
+ {
+ 	const struct lga_cam_mode *mode = lga_cam_mode(cam);
+ 	const struct lga_cam_exposure e = lga_cam_exposure_for(mode, mode->frame_lines / 2, FIRST_GAIN);
+-	struct lga_cam_shoot s = { .board = board, .part = lga_cam_part(cam), .mode = mode, .ring = &ring };
++	struct lga_cam_shoot s = { .board = board, .part = lga_cam_part_for(cam, board->mustang), .mode = mode, .ring = &ring };
+ 	const uint8_t *table = NULL;
+ 	uint32_t test = 0;
+ 	unsigned slot = 0;
+diff --git a/drivers/camera/lga/hakios.lga_camera.c b/drivers/camera/lga/hakios.lga_camera.c
+index 30b5505..39a8cb5 100644
+--- a/drivers/camera/lga/hakios.lga_camera.c
++++ b/drivers/camera/lga/hakios.lga_camera.c
+@@ -131,7 +131,7 @@ supplies(struct lga_cam_power *p)
+ static const char *
+ identify(struct lga_cam_board *board, unsigned cam, const char *(*use)(struct lga_cam_board *board, unsigned cam))
+ {
+-	const struct lga_cam_part *part = lga_cam_part(cam);
++	const struct lga_cam_part *part = lga_cam_part_for(cam, board->mustang);
+ 	struct lga_cam_state state = { 0, 0 };
+ 	uint16_t id = 0;
+ 	const char *down, *why = lga_cam_up(board, part, &state);
+diff --git a/drivers/camera/lga/lens/hakios.lga_cam_lens.c b/drivers/camera/lga/lens/hakios.lga_cam_lens.c
+index de681fb..a410ec6 100644
+--- a/drivers/camera/lga/lens/hakios.lga_cam_lens.c
++++ b/drivers/camera/lga/lens/hakios.lga_cam_lens.c
+@@ -50,7 +50,7 @@ void
+ hakios_lga_cam_lens_begin(const struct lga_cam_board *board, unsigned cam)
+ {
+ 	const uint32_t may = allowed();
+-	const char *name = lga_cam_part(cam)->name, *why;
++	const char *name = lga_cam_part_for(cam, board->mustang)->name, *why;
+ 	struct lga_lens l;
+ 	uint8_t raw[LGA_LENS_ENDS_BYTES];
+ 	uint16_t is = 0;
+@@ -86,7 +86,7 @@ let_go(const struct lga_cam_board *board)
+ 	const char *why = lga_lens_off(board, &l);
+ 	become(&l);
+ 	if (why != NULL) {
+-		say("lga_lens: %s: not let go as it should be: %s\n", lga_cam_part(l.cam)->name, why);
++		say("lga_lens: %s: not let go as it should be: %s\n", lga_cam_part_for(l.cam, board->mustang)->name, why);
+ 	}
+ }
+ 
+@@ -105,7 +105,7 @@ move(const struct lga_cam_board *board, uint32_t place)
+ 	const char *why = lga_lens_to(board, &l, place);
+ 	become(&l);
+ 	if (why != NULL) {
+-		say("lga_lens: %s: without focus in this run: %s\n", lga_cam_part(l.cam)->name, why);
++		say("lga_lens: %s: without focus in this run: %s\n", lga_cam_part_for(l.cam, board->mustang)->name, why);
+ 		given_up |= (uint8_t)(1u << l.cam);
+ 		let_go(board);
+ 	}
+@@ -133,7 +133,7 @@ hakios_lga_cam_lens_walk(const struct lga_cam_board *board)
+ 		}
+ 		board->power->wait_us(board->power->ctx, WALK_US);
+ 		why = lga_lens_there(board, &lens, &is);
+-		say("lga_lens: %s: sent to %u, seen at %u: %s\n", lga_cam_part(lens.cam)->name, lens.at, is, why != NULL ? why : "it follows");
++		say("lga_lens: %s: sent to %u, seen at %u: %s\n", lga_cam_part_for(lens.cam, board->mustang)->name, lens.at, is, why != NULL ? why : "it follows");
+ 	}
+ }
+ 
+diff --git a/drivers/camera/lga/live/hakios.lga_cam_live.c b/drivers/camera/lga/live/hakios.lga_cam_live.c
+index 9da1fa9..c229a6e 100644
+--- a/drivers/camera/lga/live/hakios.lga_cam_live.c
++++ b/drivers/camera/lga/live/hakios.lga_cam_live.c
+@@ -110,7 +110,7 @@ live_look(int32_t slot, struct hakios_camera_frame *f, struct cam_pixels *px)
+ 	f->frame_lines_max = m->frame_lines * 2;
+ 	f->margin = m->margin;
+ 	f->sensor = shot->sensor;
+-	f->reserved[CAM_HEADER_MODEL] = lga_cam_part(streaming)->id;
++	f->reserved[CAM_HEADER_MODEL] = lga_cam_part_for(streaming, hakios_lga_cam_board()->mustang)->id;
+ 	f->focus = hakios_lga_cam_lens_place();
+ }
+ 
+@@ -239,7 +239,7 @@ stream(struct lga_cam_board *board, unsigned cam)
+ {
+ 	const struct lga_cam_mode *mode = lga_cam_mode(cam);
+ 	const struct lga_cam_view v = lga_cam_view(mode, full == 0);
+-	struct lga_cam_shoot s = { .board = board, .part = lga_cam_part(cam), .mode = mode, .ring = &receiver, .test = !learned[cam].known };
++	struct lga_cam_shoot s = { .board = board, .part = lga_cam_part_for(cam, board->mustang), .mode = mode, .ring = &receiver, .test = !learned[cam].known };
+ 	const uint8_t *table = NULL;
+ 	const char *off, *why = mode->table == NULL ? NULL : hakios_lga_cam_table(mode->table, &table);
+ 	if (why == NULL) {
+@@ -286,7 +286,7 @@ static bool
+ session(unsigned cam)
+ {
+ 	struct lga_cam_board *board = hakios_lga_cam_board();
+-	const struct lga_cam_part *part = lga_cam_part(cam);
++	const struct lga_cam_part *part = lga_cam_part_for(cam, board->mustang);
+ 	struct lga_cam_state state = { 0, 0 };
+ 	uint16_t id = 0;
+ 	const char *down, *why = hakios_lga_cam_board_rest();
+@@ -358,7 +358,7 @@ hakios_lga_cam_live(void)
+ 		picture = receiver.out.stride * receiver.out.height > picture ? receiver.out.stride * receiver.out.height : picture;
+ 		frame = v.width * v.height * 2 > frame ? v.width * v.height * 2 : frame;
+ 		if (m->table != NULL && (why = hakios_lga_cam_table(m->table, &table)) != NULL) {
+-			say("lga_camera: %s has no settings: %s\n", lga_cam_part(cam)->name, why);
++			say("lga_camera: %s has no settings: %s\n", lga_cam_part_for(cam, hakios_lga_cam_board()->mustang)->name, why);
+ 			telephoto = cam == LGA_CAM_TELE ? 0 : telephoto;
+ 			why = NULL;                     /* the others may have */
+ 		}
+diff --git a/drivers/camera/lga/power/hakios.lga_cam_rails.h b/drivers/camera/lga/power/hakios.lga_cam_rails.h
+index b40a54a..df233f5 100644
+--- a/drivers/camera/lga/power/hakios.lga_cam_rails.h
++++ b/drivers/camera/lga/power/hakios.lga_cam_rails.h
+@@ -28,7 +28,10 @@ enum lga_cam_rail {
+ 	LGA_CAM_IO,                             /* 1.85 V: every sensor's interface, and their buses' pull-ups */
+ 	LGA_CAM_VDIG, LGA_CAM_VANA,             /* the main camera's own regulators, switched by a pad each */
+ 	LGA_CAM_LDO1, LGA_CAM_LDO2, LGA_CAM_LDO3, LGA_CAM_LDO4, LGA_CAM_LDO5, LGA_CAM_LDO6, LGA_CAM_LDO7,
++	LGA_CAM_LDO8,
+ 	LGA_CAM_SW1, LGA_CAM_SW2,               /* the front camera's supplies; its focus motor's */
++	LGA_CAM_GPIO3, LGA_CAM_GPIO4,           /* the Pixel 10 Pro XL's two more switches (SLG51002 GPIO 3 and 4) */
++	LGA_CAM_OIS,                            /* the Pixel 10 Pro XL's main camera OIS supply (DA9188 pad 1) */
+ 	LGA_CAM_RAILS
+ };
+ 
+@@ -79,8 +82,12 @@ lga_cam_rail_switch(struct lga_cam_power *p, enum lga_cam_rail rail, bool on)
+ 		return p->pmic_pad(p->ctx, CPM_CAM_PAD_VDIG, on);
+ 	case LGA_CAM_VANA:
+ 		return p->pmic_pad(p->ctx, CPM_CAM_PAD_VANA, on);
++	case LGA_CAM_OIS:
++		return p->pmic_pad(p->ctx, CPM_CAM_PAD_OIS, on);
+ 	case LGA_CAM_SW1:
+ 	case LGA_CAM_SW2:
++	case LGA_CAM_GPIO3:
++	case LGA_CAM_GPIO4:
+ 		return slg_switch(&p->slg, 1 + rail - LGA_CAM_SW1, on);
+ 	default:
+ 		return rail < LGA_CAM_RAILS ? slg_ldo(&p->slg, 1 + rail - LGA_CAM_LDO1, on) : "no such camera supply";
+@@ -90,7 +97,7 @@ lga_cam_rail_switch(struct lga_cam_power *p, enum lga_cam_rail rail, bool on)
+ static inline bool
+ lga_cam_rail_is_ldo(enum lga_cam_rail rail)
+ {
+-	return rail >= LGA_CAM_LDO1 && rail <= LGA_CAM_LDO7;
++	return rail >= LGA_CAM_LDO1 && rail <= LGA_CAM_LDO8;
+ }
+ 
+ static inline bool
+diff --git a/drivers/camera/lga/power/hakios.slg51002.h b/drivers/camera/lga/power/hakios.slg51002.h
+index 6842bf0..c6c5a2a 100644
+--- a/drivers/camera/lga/power/hakios.slg51002.h
++++ b/drivers/camera/lga/power/hakios.slg51002.h
+@@ -1,16 +1,17 @@
+ /* SPDX-License-Identifier: MIT-0 */
+ /*
+- * Renesas' (Dialog's) SLG51002, the power chip of the Pixel 10's cameras: seven of its eight LDOs and two of its
+- * switches, each with the one voltage the phone's own device tree gives it. Every write this file makes goes through
+- * slg_may_put(): a voltage register takes its LDO's one selector, the enable register never LDO 8 (nothing on this phone
+- * is on it), a switch 0 or 1, and no other register is written at all.
++ * Renesas' (Dialog's) SLG51002, the power chip of the Pixel 10's cameras: eight LDOs (the Pixel 10 uses seven; the Pixel
++ * 10 Pro XL uses all eight) and four GPIOs usable as power switches (the Pixel 10 uses two, the Pixel 10 Pro XL four), each
++ * with the one voltage the phone's own device tree gives it. Every write this file makes goes through slg_may_put(): a
++ * voltage register takes its LDO's one selector, the enable register never an LDO the phone does not use, a switch 0 or
++ * 1, and no other register is written at all.
+  *
+  *   slg_open()       the chip known by its pattern number. One revision only, the later one ("AB"): Google's driver
+  *                    gives the earlier one other current limits through the chip's test mode, and this file has none
+  *   slg_ldo()        an LDO on: the selector inside the limits the chip itself holds, set, read back, then enabled;
+  *                    or off
+  *   slg_ldo_good()   after its settling time: the output is up and the current limit is not reached
+- *   slg_switch()     GPIO 1 or 2 as a power switch
++ *   slg_switch()     GPIO 1 to 4 as a power switch
+  *
+  * Registers are eight bits wide at sixteen-bit addresses, the address's high byte first.
+  *
+@@ -18,7 +19,9 @@
+  *
+  * Sources, read for the facts, no code taken: Google's GPL-2.0 driver for the chip (soc/gs, slg51002.h, slg51002-core.c,
+  * slg51002-regulator.c: the registers, the status bits, the selectors' first value and step, the two revisions' numbers);
+- * the phone's stock device tree, Google's factory image CP3A.261005.005, for the voltages. Not yet run on a phone.
++ * the phone's stock device trees, Google's factory images CP3A.261005.005 (frankel) and CP4A.261205.008.B3 (mustang), for
++ * the voltages; the Pixel 10 Pro XL's own vendor_dlkm slg51002-regulator.ko for the eight LDO registers and the four switch
++ * registers (0x1710 to 0x1713). Not yet run on a phone.
+  */
+ #ifndef _HAKIOS_SLG51002_H_
+ #define _HAKIOS_SLG51002_H_
+@@ -34,8 +37,10 @@
+ #define SLG_ENABLE              0x110d          /* bit n - 1: LDO n */
+ #define SLG_FAULT               0x1115
+ #define SLG_SWITCH(n)           (0x1710 + (n) - 1)
+-#define SLG_LDOS                7
+-#define SLG_SWITCHES            2
++#define SLG_LDOS                8
++#define SLG_LDOS_FRANKEL        7
++#define SLG_SWITCHES            4
++#define SLG_SWITCHES_FRANKEL    2
+ /* from an LDO's first register, its selector: */
+ #define SLG_LEAST               0x60
+ #define SLG_MOST                0x61
+@@ -48,6 +53,7 @@ struct slg {
+ 	const char *(*rd)(void *ctx, uint16_t reg, uint8_t *value);
+ 	const char *(*wr)(void *ctx, uint16_t reg, uint8_t value);
+ 	void *ctx;
++	bool mustang;                           /* the Pixel 10 Pro XL's voltages, eight LDOs, four switches */
+ };
+ 
+ struct slg_ldo {
+@@ -57,11 +63,11 @@ struct slg_ldo {
+ 	uint16_t mv;                            /* the one voltage it is ever given */
+ };
+ 
+-/* LDO n, from 1; NULL for one this driver does not use */
++/* LDO n, from 1; NULL for one this phone does not use */
+ static inline const struct slg_ldo *
+-slg_ldo_is(unsigned n)
++slg_ldo_is(unsigned n, bool mustang)
+ {
+-	static const struct slg_ldo ldos[SLG_LDOS] = {
++	static const struct slg_ldo frankel[SLG_LDOS_FRANKEL] = {
+ 		{ 0x2000, 1200, 10, 2900 },     /* the main sensor */
+ 		{ 0x2200, 1200, 10, 2850 },     /* the ultra-wide's analogue */
+ 		{ 0x2300, 1200, 10, 2850 },     /* the telephoto's */
+@@ -70,7 +76,33 @@ slg_ldo_is(unsigned n)
+ 		{ 0x2900, 400, 5, 1200 },       /* the ultra-wide's digital */
+ 		{ 0x3100, 400, 5, 1100 },       /* the telephoto's digital */
+ 	};
+-	return n >= 1 && n <= SLG_LDOS ? &ldos[n - 1] : NULL;
++	/* the Pixel 10 Pro XL's: the stock tree's regulator voltages, and its LDO 8 */
++	static const struct slg_ldo mustang_ldos[SLG_LDOS] = {
++		{ 0x2000, 1200, 10, 2850 },     /* the front camera's */
++		{ 0x2200, 1200, 10, 2850 },     /* the ultra-wide's analogue */
++		{ 0x2300, 1200, 10, 2900 },     /* the front camera's and the telephoto's */
++		{ 0x2500, 1200, 10, 2900 },     /* the main's and the telephoto's */
++		{ 0x2700, 1200, 10, 2850 },     /* the telephoto's */
++		{ 0x2900, 400, 5, 1150 },       /* the ultra-wide's digital */
++		{ 0x3100, 400, 5, 1150 },       /* the telephoto's digital */
++		{ 0x3200, 400, 5, 1150 },       /* the front camera's digital */
++	};
++	if (mustang) {
++		return n >= 1 && n <= SLG_LDOS ? &mustang_ldos[n - 1] : NULL;
++	}
++	return n >= 1 && n <= SLG_LDOS_FRANKEL ? &frankel[n - 1] : NULL;
++}
++
++static inline unsigned
++slg_ldo_count(bool mustang)
++{
++	return mustang ? SLG_LDOS : SLG_LDOS_FRANKEL;
++}
++
++static inline unsigned
++slg_switch_count(bool mustang)
++{
++	return mustang ? SLG_SWITCHES : SLG_SWITCHES_FRANKEL;
+ }
+ 
+ static inline uint8_t
+@@ -81,17 +113,18 @@ slg_selector(const struct slg_ldo *l)
+ 
+ /* whether this driver writes that value to that register */
+ static inline bool
+-slg_may_put(uint16_t reg, uint8_t value)
++slg_may_put(uint16_t reg, uint8_t value, bool mustang)
+ {
+ 	if (reg == SLG_ENABLE) {
+-		return (value >> SLG_LDOS) == 0;
++		return (value >> slg_ldo_count(mustang)) == 0;
+ 	}
+-	if (reg == SLG_SWITCH(1) || reg == SLG_SWITCH(2)) {
++	if (reg >= SLG_SWITCH(1) && reg <= SLG_SWITCH(slg_switch_count(mustang))) {
+ 		return value <= 1;
+ 	}
+-	for (unsigned n = 1; n <= SLG_LDOS; n++) {
+-		if (reg == slg_ldo_is(n)->base) {
+-			return value == slg_selector(slg_ldo_is(n));
++	for (unsigned n = 1; n <= slg_ldo_count(mustang); n++) {
++		const struct slg_ldo *l = slg_ldo_is(n, mustang);
++		if (l != NULL && reg == l->base) {
++			return value == slg_selector(l);
+ 		}
+ 	}
+ 	return false;
+@@ -103,7 +136,7 @@ slg_put(const struct slg *s, uint16_t reg, uint8_t value)
+ {
+ 	uint8_t is = 0;
+ 	const char *why;
+-	if (!slg_may_put(reg, value)) {
++	if (!slg_may_put(reg, value, s->mustang)) {
+ 		return "not a write this driver makes to the cameras' power chip";
+ 	}
+ 	why = s->wr(s->ctx, reg, value);
+@@ -135,7 +168,7 @@ slg_open(const struct slg *s, uint32_t *pattern)
+ static inline const char *
+ slg_ldo(const struct slg *s, unsigned n, bool on)
+ {
+-	const struct slg_ldo *l = slg_ldo_is(n);
++	const struct slg_ldo *l = slg_ldo_is(n, s->mustang);
+ 	uint8_t enabled = 0, least = 0, most = 0, is = 0;
+ 	const char *why;
+ 	if (l == NULL) {
+@@ -169,7 +202,7 @@ slg_ldo(const struct slg *s, unsigned n, bool on)
+ static inline const char *
+ slg_ldo_good(const struct slg *s, unsigned n)
+ {
+-	const struct slg_ldo *l = slg_ldo_is(n);
++	const struct slg_ldo *l = slg_ldo_is(n, s->mustang);
+ 	uint8_t status = 0;
+ 	const char *why = l == NULL ? "not one of the cameras' LDOs" : s->rd(s->ctx, l->base + SLG_STATUS, &status);
+ 	if (why != NULL) {
+@@ -184,7 +217,7 @@ slg_ldo_good(const struct slg *s, unsigned n)
+ static inline const char *
+ slg_switch(const struct slg *s, unsigned n, bool on)
+ {
+-	if (n < 1 || n > SLG_SWITCHES) {
++	if (n < 1 || n > slg_switch_count(s->mustang)) {
+ 		return "not one of the cameras' switches";
+ 	}
+ 	return slg_put(s, (uint16_t)SLG_SWITCH(n), on);
+diff --git a/drivers/camera/lga/sensor/hakios.lga_cam_parts.h b/drivers/camera/lga/sensor/hakios.lga_cam_parts.h
+index 83f46ad..9d42dce 100644
+--- a/drivers/camera/lga/sensor/hakios.lga_cam_parts.h
++++ b/drivers/camera/lga/sensor/hakios.lga_cam_parts.h
+@@ -1,25 +1,39 @@
+ /* SPDX-License-Identifier: MIT-0 */
+ /*
+- * The Pixel 10's four cameras as data: where each sensor's registers are, how it says who it is, and the steps that
+- * power it up and down. hakios.lga_cam_seq.h runs the steps; nothing here does anything.
++ * The four cameras of the Pixel 10 (frankel) and of the Pixel 10 Pro XL (mustang) as data: where each sensor's registers
++ * are, how it says who it is, and the steps that power it up and down. hakios.lga_cam_seq.h runs the steps; nothing here
++ * does anything.
+  *
+- *   main         Samsung GN8       I2C bus 1, 0x10     16-bit registers    0x08e8 at 0x0000
+- *   ultra-wide   Sony IMX712       I2C bus 13, 0x1a    8-bit registers     0x07, 0x12 at 0x0016
+- *   telephoto    Samsung 3J1       I2C bus 3, 0x10     16-bit registers    0x30a1 at 0x0000
+- *   front        Samsung 3J1       I2C bus 8, 0x10     16-bit registers    0x30a1 at 0x0000
++ *   Pixel 10
++ *     main         Samsung GN8       I2C bus 1, 0x10     16-bit registers    0x08e8 at 0x0000
++ *     ultra-wide   Sony IMX712       I2C bus 13, 0x1a    8-bit registers     0x07, 0x12 at 0x0016
++ *     telephoto    Samsung 3J1       I2C bus 3, 0x10     16-bit registers    0x30a1 at 0x0000
++ *     front        Samsung 3J1       I2C bus 8, 0x10     16-bit registers    0x30a1 at 0x0000
++ *   Pixel 10 Pro XL
++ *     main         boitata           bus 1 (stock I3C master), 0x3d   16-bit registers   0x08ef at 0x0000
++ *     ultra-wide   taotie            I2C bus 13, 0x1a    8-bit registers    0x08, 0x58 at 0x0016
++ *     telephoto    taotie            I2C bus 3, 0x33     8-bit registers    0x08, 0x58 at 0x0016
++ *     front        taotie-front      I2C bus 8, 0x1a     8-bit registers    0x08, 0x58 at 0x0016
+  *
+- * The telephoto and the front camera are the same sensor and give the same number: only the bus tells them apart, which
+- * is why the bus is chosen here and never found by asking.
++ * The telephoto and the front camera on the Pixel 10 are the same sensor and give the same number: only the bus tells
++ * them apart, which is why the bus is chosen here and never found by asking. On the Pixel 10 Pro XL the three taotie
++ * sensors give the same number too; their buses, addresses and reset pads differ.
+  *
+- * The delays are the stock tree's, in microseconds, each after its step; one after a supply that was already on for
+- * another camera, or stays on for one, is skipped. The main sensor's bus can also be I3C, which is how the stock phone
+- * runs it; its device tree keeps the settings for I2C, and those are the ones here. The first words to a Samsung sensor
+- * select its public register page (0xfcfc) and start its firmware (0x6010), and then it needs its time.
++ * The delays are the stock trees', in microseconds, each after its step; one after a supply that was already on for
++ * another camera, or stays on for one, is skipped. On the Pixel 10 the main sensor's bus can also be I3C, which is how
++ * the stock phone runs it; its device tree keeps the settings for I2C, and those are the ones here. On the Pixel 10 Pro
++ * XL the main sensor is on the I3C master of bus 1 (i3c-master@3bf14000, address 0x3d); the kernel's bus 1 is the same
++ * set's I2C block, and whether the sensor answers there is not known. The first words to a Samsung sensor select its
++ * public register page (0xfcfc) and start its firmware (0x6010), and then it needs its time; on the Pixel 10 Pro XL the
++ * camera library reads all four numbers directly (the boitata at register 0, the taotie at 0x0016 and 0x0017), so no
++ * first words are sent. The stock 10 Pro XL's OIS supply (DA9188 pad 1) is switched with the main camera, its two more
++ * SLG51002 switches (GPIO 3 and 4) with the main, ultra-wide and telephoto cameras, and its LDO 8 with the front camera.
+  *
+- * Sources: the phone's stock device tree, Google's factory image CP3A.261005.005 (the lwis sensor nodes: buses, addresses, reset
+- * pads, clocks, supplies, the order and delays, the two first words of the front and the main sensor). The sensors' names, their numbers and where
+- * they are read, and that the telephoto takes the front's first words: read from the phone's own camera library by a separate reader, who wrote the facts down; nobody who
+- * wrote this file has opened it. Not yet run on a phone.
++ * Sources: the phones' stock device trees (the lwis sensor nodes: buses, addresses, reset pads, clocks, supplies, the
++ * order and delays; the Pixel 10's from CP3A.261005.005, the Pixel 10 Pro XL's from the live fdt.dtb and
++ * CP4A.261205.008.B3); the sensors' names, numbers, register widths and where they are read: read from the phones' own
++ * camera libraries (liblyric_hwl.so of each) by a separate reader, who wrote the facts down; nobody who wrote this file
++ * has opened it. Not yet run on a phone.
+  */
+ #ifndef _HAKIOS_LGA_CAM_PARTS_H_
+ #define _HAKIOS_LGA_CAM_PARTS_H_
+@@ -60,7 +74,7 @@ struct lga_cam_part {
+ #define LGA_CAM_LINK_PAD        10              /* LSIO_S, the switch in front of the shared CSI-2 port */
+ 
+ static inline const struct lga_cam_part *
+-lga_cam_part(unsigned cam)
++lga_cam_part_for(unsigned cam, bool mustang)
+ {
+ #define S(rail, us) { LGA_CAM_SUPPLY, LGA_CAM_##rail, us }
+ 	static const struct lga_cam_part parts[LGA_CAMS] = {
+@@ -97,8 +111,49 @@ lga_cam_part(unsigned cam)
+ 				S(IO, 0), S(BUCK, 2000), S(BB, 2000) },
+ 		},
+ 	};
++	static const struct lga_cam_part mustang_parts[LGA_CAMS] = {
++		[LGA_CAM_MAIN] = {
++			.name = "main", .sensor = "boitata", .bus = 1, .addr = 0x3d, .mclk = 2, .mclk_pad = 1,
++			.reset_lsioe = false, .reset_pad = 13, .data_bytes = 2, .id_reg = 0x0000, .id = 0x08ef, .first_words_us = 0,
++			.up = { S(BB, 0), S(BUCK, 0), S(VANA, 0), S(VDIG, 0), S(IO, 1000), S(LDO4, 0), S(GPIO4, 1000), S(OIS, 0),
++				{ LGA_CAM_CLOCK, 0, 1000 }, { LGA_CAM_RESET, 0, 13000 } },
++			.down = { { LGA_CAM_RESET, 0, 0 }, { LGA_CAM_CLOCK, 0, 0 }, S(OIS, 1000), S(GPIO4, 0), S(LDO4, 1000),
++				S(IO, 1000), S(VDIG, 1000), S(VANA, 0), S(BUCK, 2000), S(BB, 2000) },
++		},
++		[LGA_CAM_ULTRAWIDE] = {
++			.name = "ultra-wide", .sensor = "taotie", .bus = 13, .addr = 0x1a, .mclk = 1, .mclk_pad = 0,
++			.reset_lsioe = true, .reset_pad = 10, .data_bytes = 1, .id_reg = 0x0016, .id = 0x0858, .first_words_us = 0,
++			.up = { S(BB, 0), S(BUCK, 0), S(VANA, 0), S(VDIG, 0), S(LDO6, 0), S(LDO2, 0), S(IO, 1000), S(GPIO4, 0),
++				{ LGA_CAM_CLOCK, 0, 0 }, { LGA_CAM_RESET, 0, 13000 } },
++			.down = { { LGA_CAM_RESET, 0, 0 }, { LGA_CAM_CLOCK, 0, 0 }, S(GPIO4, 1000), S(IO, 0), S(LDO2, 0), S(LDO6, 0),
++				S(VDIG, 1000), S(VANA, 0), S(BUCK, 2000), S(BB, 2000) },
++		},
++		[LGA_CAM_TELE] = {
++			.name = "telephoto", .sensor = "taotie", .bus = 3, .addr = 0x33, .mclk = 6, .mclk_pad = 5,
++			.reset_lsioe = false, .reset_pad = 21, .data_bytes = 1, .id_reg = 0x0016, .id = 0x0858, .first_words_us = 0,
++			.up = { S(BB, 0), S(BUCK, 0), S(VANA, 0), S(VDIG, 0), S(LDO7, 0), S(LDO5, 0), S(IO, 1000), S(LDO4, 1000),
++				S(GPIO3, 1500), { LGA_CAM_LENS_RESET, 0, 0 }, { LGA_CAM_CLOCK, 0, 0 }, { LGA_CAM_RESET, 0, 5000 } },
++			.down = { { LGA_CAM_RESET, 0, 0 }, { LGA_CAM_CLOCK, 0, 0 }, { LGA_CAM_LENS_RESET, 0, 0 }, S(GPIO3, 1000),
++				S(LDO4, 4000), S(IO, 0), S(LDO5, 0), S(LDO7, 0), S(VDIG, 1000), S(VANA, 0), S(BUCK, 2000), S(BB, 2000) },
++		},
++		[LGA_CAM_FRONT] = {
++			.name = "front", .sensor = "taotie-front", .bus = 8, .addr = 0x1a, .mclk = 3, .mclk_pad = 2,
++			.reset_lsioe = true, .reset_pad = 6, .data_bytes = 1, .id_reg = 0x0016, .id = 0x0858, .first_words_us = 0,
++			.up = { S(BB, 0), S(BUCK, 0), S(VANA, 0), S(VDIG, 0), S(LDO1, 0), S(LDO8, 0), S(IO, 1000), S(LDO3, 0),
++				{ LGA_CAM_RESET, 0, 0 }, { LGA_CAM_CLOCK, 0, 8000 } },
++			.down = { { LGA_CAM_RESET, 0, 0 }, { LGA_CAM_CLOCK, 0, 0 }, S(LDO3, 1000), S(IO, 0), S(LDO8, 0), S(LDO1, 0),
++				S(VDIG, 1000), S(VANA, 0), S(BUCK, 2000), S(BB, 2000) },
++		},
++	};
+ #undef S
+-	return cam < LGA_CAMS ? &parts[cam] : NULL;
++	return cam < LGA_CAMS ? &(mustang ? mustang_parts : parts)[cam] : NULL;
++}
++
++/* the Pixel 10's table, for the callers that have no board */
++static inline const struct lga_cam_part *
++lga_cam_part(unsigned cam)
++{
++	return lga_cam_part_for(cam, false);
+ }
+ 
+ #endif /* _HAKIOS_LGA_CAM_PARTS_H_ */
+diff --git a/drivers/camera/lga/sensor/hakios.lga_cam_seq.h b/drivers/camera/lga/sensor/hakios.lga_cam_seq.h
+index 4b2bf6d..b35dd03 100644
+--- a/drivers/camera/lga/sensor/hakios.lga_cam_seq.h
++++ b/drivers/camera/lga/sensor/hakios.lga_cam_seq.h
+@@ -26,6 +26,7 @@ struct lga_cam_board {
+ 	const char *(*message)(void *ctx, uint8_t bus, uint8_t addr, const uint8_t *tx, size_t ntx, uint8_t *rx, size_t nrx);
+ 	void *ctx;
+ 	struct lga_cam_power *power;            /* the supplies, and the waiting */
++	bool mustang;                           /* this board's parts and power chip voltages */
+ };
+ 
+ struct lga_cam_state {
 diff --git a/drivers/display/panel/lga/hakios.gs_panels.h b/drivers/display/panel/lga/hakios.gs_panels.h
 index c51b14c..65b4dd1 100644
 --- a/drivers/display/panel/lga/hakios.gs_panels.h
@@ -294,6 +785,29 @@ index 1fc4ff0..cddb51e 100644
  }
  
  #endif /* HAKIOS_LGA_BOARD_H */
+diff --git a/drivers/soc/lga/cpm/hakios.cpm_cam.h b/drivers/soc/lga/cpm/hakios.cpm_cam.h
+index 08bae5b..e870580 100644
+--- a/drivers/soc/lga/cpm/hakios.cpm_cam.h
++++ b/drivers/soc/lga/cpm/hakios.cpm_cam.h
+@@ -25,6 +25,7 @@
+ #include "hakios.cpm_ops.h"
+ #include "hakios.cpm_pmic.h"
+ 
++#define CPM_CAM_PAD_OIS         1               /* the Pixel 10 Pro XL's main camera OIS supply */
+ #define CPM_CAM_PAD_VANA        2               /* the main camera's analogue supply */
+ #define CPM_CAM_PAD_VDIG        5               /* the main camera's digital supply */
+ #define CPM_CAM_PAD_SLG         8               /* the SLG51002 out of its reset */
+@@ -44,8 +45,8 @@
+ static inline bool
+ cpm_cam_pad_ok(uint16_t pad)
+ {
+-	return pad == CPM_CAM_PAD_VANA || pad == CPM_CAM_PAD_VDIG || pad == CPM_CAM_PAD_SLG || pad == CPM_CAM_PAD_BB ||
+-	       pad == CPM_CAM_PAD_BUCK;
++	return pad == CPM_CAM_PAD_OIS || pad == CPM_CAM_PAD_VANA || pad == CPM_CAM_PAD_VDIG || pad == CPM_CAM_PAD_SLG ||
++	       pad == CPM_CAM_PAD_BB || pad == CPM_CAM_PAD_BUCK;
+ }
+ 
+ static inline const char *
 diff --git a/drivers/soc/lga/pcie/hakios.lga_pcie.c b/drivers/soc/lga/pcie/hakios.lga_pcie.c
 index 2974a51..e9fc116 100644
 --- a/drivers/soc/lga/pcie/hakios.lga_pcie.c
@@ -421,6 +935,39 @@ index 97d0aa9..194dfc1 100755
  mistake $K '{ 0x1009, 1 },' '{ 0x1009, 0 },' 'the voltage as the 10 Pro was told'
  mistake $K '{ 0x1012, 0x10 },' '{ 0x1012, 0 },' 'no chip revision'
  mistake $K '{ 0x1015, 1 },' '{ 0x1015, 0 },' "not what Android's daemon sets"
+diff --git a/tools/lga-cam-test.sh b/tools/lga-cam-test.sh
+index 82f4bfc..79297ab 100755
+--- a/tools/lga-cam-test.sh
++++ b/tools/lga-cam-test.sh
+@@ -41,7 +41,7 @@ PY
+ }
+ mistake hakios.slg51002.h '{ 0x2900, 400, 5, 1200 }' '{ 0x2900, 1200, 10, 1200 }' "a low LDO's selector counted as a high one's"
+ mistake hakios.slg51002.h '{ 0x2700, 1200, 10, 3000 }' '{ 0x2700, 1200, 10, 3300 }' 'another voltage'
+-mistake hakios.slg51002.h 'return (value >> SLG_LDOS) == 0;' 'return true;' 'LDO 8 allowed'
++mistake hakios.slg51002.h 'return (value >> slg_ldo_count(mustang)) == 0;' 'return true;' 'LDO 8 allowed on the Pixel 10'
+ mistake hakios.slg51002.h 'if (want < least || want > most) {' 'if (want > most) {' "the chip's lower limit not looked at"
+ mistake hakios.slg51002.h 'if (*pattern == SLG_PATTERN_AA) {' 'if (0) {' 'the early revision not named'
+ mistake hakios.slg51002.h 'return *pattern == SLG_PATTERN_AB ? NULL' 'return *pattern != 0 ? NULL' 'any chip taken for the power chip'
+@@ -60,8 +60,8 @@ mistake hakios.lga_cam_rails.h 'if (p->chip_open && lga_cam_rails_idle(p)) {' 'i
+ mistake hakios.lga_cam_parts.h '.name = "telephoto", .sensor = "Samsung 3J1", .bus = 3' '.name = "telephoto", .sensor = "Samsung 3J1", .bus = 8' "the telephoto asked on the front's bus"
+ mistake hakios.lga_cam_parts.h 'S(LDO6, 1000), S(LDO2, 1000)' 'S(LDO2, 1000), S(LDO6, 1000)' "the ultra-wide's supplies the other way round"
+ mistake hakios.lga_cam_parts.h '{ LGA_CAM_RESET, 0, 10500 }' '{ LGA_CAM_RESET, 0, 1050 }' 'the main sensor asked too early'
+-mistake hakios.lga_cam_parts.h '.reset_pad = 10,' '.reset_pad = 6,' "another camera's reset"
+-mistake hakios.lga_cam_parts.h '.id_reg = 0x0016' '.id_reg = 0x0000' "the ultra-wide's number at the Samsungs' place"
++mistake hakios.lga_cam_parts.h '.reset_pad = 10, .data_bytes = 1, .id_reg = 0x0016, .id = 0x0712' '.reset_pad = 6, .data_bytes = 1, .id_reg = 0x0016, .id = 0x0712' "another camera's reset"
++mistake hakios.lga_cam_parts.h '.id_reg = 0x0016, .id = 0x0712' '.id_reg = 0x0000, .id = 0x0712' "the ultra-wide's number at the Samsungs' place"
+ mistake hakios.lga_cam_parts.h '.down = { { LGA_CAM_RESET, 0, 1000 }, { LGA_CAM_CLOCK, 0, 0 }, { LGA_CAM_LENS_RESET, 0, 0 },' '.down = { { LGA_CAM_RESET, 0, 1000 }, { LGA_CAM_CLOCK, 0, 0 },' "the telephoto's lens chip left running"
+ mistake hakios.lga_cam_seq.h 'if (why == NULL || s->act != LGA_CAM_SUPPLY) {' 'if (why == NULL) {' 'a pad that may have moved not put back'
+ mistake hakios.lga_cam_seq.h '			(void)lga_cam_down(b, part, is);' '' 'a camera left half on'
+@@ -70,4 +70,8 @@ mistake hakios.lga_cam_seq.h 'if (part->first_words_us != 0) {' 'if (0) {' "a Sa
+ mistake hakios.lga_cam_seq.h '		b->power->wait_us(b->power->ctx, part->first_words_us);' '' '... or not waited for'
+ mistake hakios.lga_cam_seq.h 'return v == part->id ? NULL :' 'return v != 0 ? NULL :' 'any number taken for the right one'
+ mistake hakios.lga_cam_seq.h 'v = (uint16_t)(v << 8 | low);' 'v = (uint16_t)(low << 8 | v);' 'the two halves of a number the wrong way round'
++mistake hakios.lga_cam_parts.h '.id = 0x08ef' '.id = 0x08ee' "the Pixel 10 Pro XL's main sensor ID"
++mistake hakios.lga_cam_parts.h '.bus = 3, .addr = 0x33' '.bus = 3, .addr = 0x10' "the Pixel 10 Pro XL's telephoto address"
++mistake hakios.slg51002.h '{ 0x3200, 400, 5, 1150 }' '{ 0x3200, 400, 5, 1100 }' "the Pixel 10 Pro XL's front camera digital supply"
++mistake hakios.lga_cam_parts.h 'S(GPIO4, 1000), S(OIS, 0)' 'S(OIS, 0), S(GPIO4, 1000)' "the Pixel 10 Pro XL's main OIS and GPIO4 the other way round"
+ echo "lga-cam-test: $n mistakes, all caught"
 diff --git a/tools/lga-panel-test.sh b/tools/lga-panel-test.sh
 index 9b17d0e..84c452a 100755
 --- a/tools/lga-panel-test.sh
@@ -446,6 +993,314 @@ index 722ea8c..f93811e 100644
  
  typedef int wait_result_t, kern_return_t;
  typedef void *thread_call_t, *thread_call_param_t, *event_t;
+diff --git a/tools/lga_cam_test.c b/tools/lga_cam_test.c
+index cfa0414..e77d534 100644
+--- a/tools/lga_cam_test.c
++++ b/tools/lga_cam_test.c
+@@ -35,6 +35,7 @@ struct model {
+ 	uint8_t dead_ldo;                       /* never good */
+ 	bool limited, deaf;
+ 	uint16_t wrong_id;
++	bool mustang;
+ 	/* the order, as letters */
+ 	char order[EVENTS];
+ };
+@@ -62,8 +63,9 @@ slg_rd(void *ctx, uint16_t reg, uint8_t *v)
+ 		return "no answer from the power chip";
+ 	}
+ 	*v = m->slg[reg & 0x3fff];
+-	static const uint16_t base[] = { 0x2000, 0x2200, 0x2300, 0x2500, 0x2700, 0x2900, 0x3100 };
+-	for (unsigned i = 0; i < 7; i++) {
++	static const uint16_t base[] = { 0x2000, 0x2200, 0x2300, 0x2500, 0x2700, 0x2900, 0x3100, 0x3200 };
++	const unsigned ldos = m->mustang ? 8 : 7;
++	for (unsigned i = 0; i < ldos; i++) {
+ 		if (reg == base[i] + 0xc1) {
+ 			*v = (m->slg[0x110d] >> i & 1) && m->dead_ldo != i + 1 ? 2 : 0;
+ 			if (m->limited && m->slg[0x110d] >> i & 1) {
+@@ -77,12 +79,19 @@ slg_rd(void *ctx, uint16_t reg, uint8_t *v)
+ static const char *
+ slg_wr(void *ctx, uint16_t reg, uint8_t v)
+ {
+-	/* by hand: (mV - 1200) / 10 of the first five, (mV - 400) / 5 of the two others */
+-	static const struct { uint16_t reg; uint8_t v; } volts[] = {
++	/* by hand: (mV - 1200) / 10 of the first five, (mV - 400) / 5 of the others */
++	typedef struct { uint16_t reg; uint8_t v; } volt;
++	static const volt frankel[] = {
+ 		{ 0x2000, 170 }, { 0x2200, 165 }, { 0x2300, 165 }, { 0x2500, 170 }, { 0x2700, 180 }, { 0x2900, 160 }, { 0x3100, 140 },
+ 	};
+-	static const char names[] = "1234567";
++	static const volt mustang[] = {
++		{ 0x2000, 165 }, { 0x2200, 165 }, { 0x2300, 170 }, { 0x2500, 170 }, { 0x2700, 165 }, { 0x2900, 150 }, { 0x3100, 150 },
++		{ 0x3200, 150 },
++	};
++	static const char names[] = "12345678";
+ 	struct model *m = ctx;
++	const volt *volts = m->mustang ? mustang : frankel;
++	const unsigned nvolts = m->mustang ? 8 : 7;
+ 	bool known = false;
+ 	if (!m->pad[8]) {
+ 		return "no answer from the power chip";
+@@ -91,13 +100,13 @@ slg_wr(void *ctx, uint16_t reg, uint8_t v)
+ 	if (fails(m)) {
+ 		return "planned";
+ 	}
+-	for (unsigned i = 0; i < 7; i++) {
++	for (unsigned i = 0; i < nvolts; i++) {
+ 		known |= reg == volts[i].reg && v == volts[i].v && !(m->slg[0x110d] >> i & 1);
+ 	}
+ 	if (reg == 0x110d) {
+ 		uint8_t change = v ^ m->slg[reg];
+-		known = (v & 0x80) == 0 && change != 0 && (change & (change - 1)) == 0;
+-		for (unsigned i = 0; i < 7; i++) {
++		known = (m->mustang || (v & 0x80) == 0) && change != 0 && (change & (change - 1)) == 0;
++		for (unsigned i = 0; i < nvolts; i++) {
+ 			if (change >> i & 1) {
+ 				event(m, names[i]);
+ 				/* never enabled before its input is there or at another voltage */
+@@ -107,9 +116,9 @@ slg_wr(void *ctx, uint16_t reg, uint8_t v)
+ 			}
+ 		}
+ 	}
+-	if (reg == 0x1710 || reg == 0x1711) {
++	if (reg >= 0x1710 && reg <= (m->mustang ? 0x1713 : 0x1711)) {
+ 		known = v <= 1;
+-		event(m, reg == 0x1710 ? 'x' : 'y');
++		event(m, reg == (m->mustang ? 0x1712 : 0x1710) ? 'x' : 'y');
+ 	}
+ 	if (!known) {
+ 		m->bad++;
+@@ -150,11 +159,11 @@ pmic_pad(void *ctx, uint16_t pad, bool high)
+ 	if (fails(m)) {
+ 		return "planned";
+ 	}
+-	if (pad != 2 && pad != 5 && pad != 8 && pad != 9 && pad != 15) {
++	if (pad != 1 && pad != 2 && pad != 5 && pad != 8 && pad != 9 && pad != 15) {
+ 		m->bad++;
+ 		return "bad pad";
+ 	}
+-	event(m, pad == 2 ? 'a' : pad == 5 ? 'd' : pad == 8 ? 'S' : pad == 9 ? 'B' : 'L');
++	event(m, pad == 1 ? 'o' : pad == 2 ? 'a' : pad == 5 ? 'd' : pad == 8 ? 'S' : pad == 9 ? 'B' : 'L');
+ 	if (pad == 9 && high) {                 /* its registers do not live through being off */
+ 		m->rt[1] = 0x01;
+ 		m->rt[5] = 0x33;
+@@ -203,6 +212,21 @@ static bool
+ fed(const struct model *m, int cam)
+ {
+ 	static const uint8_t ldos[4] = { 0x09, 0x22, 0x5c, 0x00 };
++	static const uint8_t mldos[4] = { 0x08, 0x22, 0x58, 0x85 };
++	if (m->mustang) {
++		bool ok = m->pad[8] && m->pad[9] && m->pad[15] && m->pad[2] && m->pad[5] && m->io && m->rt[5] == 47 && (m->rt[1] & 8) &&
++		    (m->slg[0x110d] & mldos[cam]) == mldos[cam];
++		if (cam == 0) {
++			ok = ok && m->pad[1] && m->slg[0x1713] == 1;
++		}
++		if (cam == 1) {
++			ok = ok && m->slg[0x1713] == 1;
++		}
++		if (cam == 2) {
++			ok = ok && m->slg[0x1712] == 1;
++		}
++		return ok;
++	}
+ 	bool ok = m->pad[8] && m->pad[9] && m->pad[15] && m->io && m->rt[5] == 47 && (m->rt[1] & 8) &&
+ 	    (m->slg[0x110d] & ldos[cam]) == ldos[cam];
+ 	if (cam == 0) {
+@@ -224,7 +248,7 @@ reset(void *ctx, const struct lga_cam_part *p, bool on)
+ 		m->bad++;
+ 		return "bad part";
+ 	}
+-	if (on && !(fed(m, cam) && m->clock[cam])) {
++	if (on && !(fed(m, cam) && (m->mustang || m->clock[cam]))) {
+ 		m->bad++;                       /* released before it was fed and clocked */
+ 	}
+ 	m->reset[cam] = on;
+@@ -270,9 +294,14 @@ static const char *
+ message(void *ctx, uint8_t bus, uint8_t addr, const uint8_t *tx, size_t ntx, uint8_t *rx, size_t nrx)
+ {
+ 	struct model *m = ctx;
+-	static const struct { uint8_t bus, addr; uint32_t ready, first; } at[4] = {
++	typedef struct { uint8_t bus, addr; uint32_t ready, first; } at_entry;
++	static const at_entry frankel[] = {
+ 		{ 1, 0x10, 10500, 10000 }, { 13, 0x1a, 1000, 0 }, { 3, 0x10, 2000, 3000 }, { 8, 0x10, 2000, 3000 },
+ 	};
++	static const at_entry mustang[] = {
++		{ 1, 0x3d, 13000, 0 }, { 13, 0x1a, 13000, 0 }, { 3, 0x33, 5000, 0 }, { 8, 0x1a, 8000, 0 },
++	};
++	const at_entry *at = m->mustang ? mustang : frankel;
+ 	for (unsigned cam = 0; cam < 4; cam++) {
+ 		if (at[cam].bus != bus || at[cam].addr != addr) {
+ 			continue;
+@@ -282,7 +311,7 @@ message(void *ctx, uint8_t bus, uint8_t addr, const uint8_t *tx, size_t ntx, uin
+ 		}
+ 		uint16_t reg = (uint16_t)(tx[0] << 8 | tx[1]);
+ 		if (nrx == 0) {
+-			if (cam == 1 || ntx != 4) {
++			if (m->mustang || cam == 1 || ntx != 4) {
+ 				m->bad++;
+ 				return NULL;
+ 			}
+@@ -301,7 +330,16 @@ message(void *ctx, uint8_t bus, uint8_t addr, const uint8_t *tx, size_t ntx, uin
+ 			m->bad++;
+ 		}
+ 		memset(rx, 0, nrx);
+-		if (cam == 1) {
++		if (m->mustang) {
++			if (cam == 0) {
++				if (nrx == 2 && reg == 0) {
++					rx[0] = 0x08;
++					rx[1] = 0xef;
++				}
++			} else if (nrx == 1) {
++				rx[0] = reg == 0x16 ? 0x08 : reg == 0x17 ? 0x58 : 0;
++			}
++		} else if (cam == 1) {
+ 			if (nrx == 1) {
+ 				rx[0] = reg == 0x16 ? 0x07 : reg == 0x17 ? 0x12 : 0;
+ 			}
+@@ -325,25 +363,32 @@ struct bench {
+ };
+ 
+ static void
+-make(struct bench *t)
++make_for(struct bench *t, bool mustang)
+ {
+ 	memset(t, 0, sizeof(*t));
+ 	struct model *m = &t->m;
++	m->mustang = mustang;
+ 	m->us = 1000000;
+ 	m->slg[0x1105] = 0x03;
+ 	m->slg[0x1106] = 0x31;
+ 	m->slg[0x1107] = 0xb1;
+-	static const uint16_t base[] = { 0x2000, 0x2200, 0x2300, 0x2500, 0x2700, 0x2900, 0x3100 };
+-	for (unsigned i = 0; i < 7; i++) {
++	static const uint16_t base[] = { 0x2000, 0x2200, 0x2300, 0x2500, 0x2700, 0x2900, 0x3100, 0x3200 };
++	for (unsigned i = 0; i < (mustang ? 8u : 7u); i++) {
+ 		m->slg[base[i]] = 100;
+ 		m->slg[base[i] + 0x60] = 10;
+ 		m->slg[base[i] + 0x61] = 200;
+ 	}
+ 	m->rt[3] = 0xa3;
+-	t->p = (struct lga_cam_power){ .pmic_pad = pmic_pad, .io = io, .wait_us = wait_us, .ctx = m, .slg = { slg_rd, slg_wr, m },
+-		.converter = { rt_rd, rt_wr, m } };
++	t->p = (struct lga_cam_power){ .pmic_pad = pmic_pad, .io = io, .wait_us = wait_us, .ctx = m,
++		.slg = { slg_rd, slg_wr, m, mustang }, .converter = { rt_rd, rt_wr, m } };
+ 	t->b = (struct lga_cam_board){ .reset = reset, .clock = sensor_clock, .lens_reset = lens, .link_front = front, .message = message,
+-		.ctx = m, .power = &t->p };
++		.ctx = m, .power = &t->p, .mustang = mustang };
++}
++
++static void
++make(struct bench *t)
++{
++	make_for(t, false);
+ }
+ 
+ /* nothing of the cameras has power, nothing is let run */
+@@ -355,6 +400,9 @@ dark(const struct model *m)
+ 			return false;
+ 		}
+ 	}
++	if (m->mustang && (m->pad[1] || m->slg[0x110d] != 0 || m->slg[0x1712] != 0 || m->slg[0x1713] != 0)) {
++		return false;
++	}
+ 	return !m->pad[2] && !m->pad[5] && !m->pad[8] && !m->pad[9] && !m->pad[15] && !m->io && !m->lens && !m->front;
+ }
+ 
+@@ -364,14 +412,17 @@ chip_tests(void)
+ 	struct bench t;
+ 	uint32_t pattern;
+ 	uint8_t id = 0;
+-	unsigned allowed = 0;
++	unsigned allowed = 0, allowed_m = 0;
+ 	for (unsigned reg = 0; reg < 0x10000; reg++) {
+ 		for (unsigned v = 0; v < 256; v++) {
+-			allowed += slg_may_put((uint16_t)reg, (uint8_t)v);
++			allowed += slg_may_put((uint16_t)reg, (uint8_t)v, false);
++			allowed_m += slg_may_put((uint16_t)reg, (uint8_t)v, true);
+ 		}
+ 	}
+ 	CHECK(allowed == 128 + 2 + 2 + 7, "every value of every register: LDOs 1 to 7 on or off, two switches, seven voltages");
+-	CHECK(!slg_may_put(0x110d, 0x80) && !slg_may_put(0x3200, 114), "LDO 8 neither on nor set");
++	CHECK(allowed_m == 256 + 4 * 2 + 8, "the Pixel 10 Pro XL's: eight LDOs, four switches, eight voltages");
++	CHECK(!slg_may_put(0x110d, 0x80, false) && !slg_may_put(0x3200, 114, false), "LDO 8 neither on nor set");
++	CHECK(slg_may_put(0x110d, 0x80, true) && slg_may_put(0x3200, 150, true) && slg_may_put(0x1712, 1, true), "its LDO 8 and GPIO 3");
+ 	make(&t);
+ 	t.m.pad[8] = true;
+ 	CHECK(slg_open(&t.p.slg, &pattern) == NULL && pattern == 0xb13103, "the power chip known");
+@@ -496,12 +547,60 @@ sharing_tests(void)
+ 	CHECK(strcmp(t.m.order, "SB11BS") == 0, "the last on first off");
+ }
+ 
++
++/* the Pixel 10 Pro XL's four cameras: its own supplies, voltages, IDs and numbers */
++static void
++mustang_tests(void)
++{
++	static const char *const order[LGA_CAMS] = {
++		"SBLadI4yoCR" "RCoy4IdaLBS", "SBLad62IyCR" "RCyI26daLBS", "SBLad75I4xMCR" "RCMx4I57daLBS", "SBLad18I3RC" "RC3I81daLBS",
++	};
++	static const uint16_t ids[LGA_CAMS] = { 0x08ef, 0x0858, 0x0858, 0x0858 };
++	struct bench t;
++	uint16_t id;
++	for (unsigned cam = 0; cam < LGA_CAMS; cam++) {
++		const struct lga_cam_part *part = lga_cam_part_for(cam, true);
++		struct lga_cam_state s = { 0, 0 };
++		make_for(&t, true);
++		CHECK(lga_cam_up(&t.b, part, &s) == NULL && which(part) == (int)cam && fed(&t.m, (int)cam), "mustang up");
++		CHECK(!t.m.front && t.m.lens == (cam == LGA_CAM_TELE), "its lens chip only");
++		CHECK(lga_cam_ask(&t.b, part, &id) == NULL && id == ids[cam], "its number");
++		t.m.wrong_id = 0x5500;
++		CHECK(IS(lga_cam_ask(&t.b, part, &id), "the sensor's number is not the one expected") && id >> 8 == 0x55, "another number");
++		t.m.deaf = true;
++		CHECK(IS(lga_cam_ask(&t.b, part, &id), "the device did not answer") && id == 0, "no answer");
++		CHECK(lga_cam_down(&t.b, part, &s) == NULL && dark(&t.m) && s.supplies == 0 && s.acts == 0, "mustang down, all of it");
++		CHECK(strcmp(t.m.order, order[cam]) == 0, "in the stock order, both ways");
++		if (strcmp(t.m.order, order[cam]) != 0) {
++			printf("     mustang %s: %s, not %s\n", part->name, t.m.order, order[cam]);
++		}
++		CHECK(t.m.bad == 0, "no write outside the model's list, no reset too early");
++		CHECK(lga_cam_down(&t.b, part, &s) == NULL && strcmp(t.m.order, order[cam]) == 0, "down again does nothing");
++		int steps = 0;
++		for (int at = 1; at < 40; at++) {
++			struct lga_cam_state f = { 0, 0 };
++			make_for(&t, true);
++			t.m.fail_at = at;
++			const char *why = lga_cam_up(&t.b, part, &f);
++			if (why == NULL) {
++				break;
++			}
++			steps++;
++			CHECK(IS(why, "planned") && dark(&t.m) && f.supplies == 0 && f.acts == 0 && lga_cam_rails_idle(&t.p) && t.m.bad == 0,
++			    "a mustang step that fails on the way up leaves nothing on");
++		}
++		CHECK(steps >= 9, "every mustang step was failed once");
++	}
++	CHECK(lga_cam_part_for(LGA_CAMS, true) == NULL, "no fifth mustang camera");
++}
++
+ int
+ main(void)
+ {
+ 	chip_tests();
+ 	camera_tests();
+ 	sharing_tests();
++	mustang_tests();
+ 	printf("lga_cam_test: %d checks, %d failed\n", checks, failed);
+ 	return failed ? 1 : 0;
+ }
+diff --git a/tools/lga_cpm_test.c b/tools/lga_cpm_test.c
+index 218827e..05b3bb6 100644
+--- a/tools/lga_cpm_test.c
++++ b/tools/lga_cpm_test.c
+@@ -645,7 +645,7 @@ cam_tests(void)
+ {
+ 	struct cpm k;
+ 	struct cpm_client c;
+-	static const uint8_t pads[] = { 2, 5, 8, 9, 15 };
++	static const uint8_t pads[] = { 1, 2, 5, 8, 9, 15 };
+ 	make(&k, &c);
+ 	CHECK(IS(cpm_cam_pad(&c, 8, true, POLLS), "the CPM's mailbox has not been started") && k.requests == 0, "nothing set before the start");
+ 	CHECK(cpm_start(&c, POLLS) == NULL, "started");
 diff --git a/tools/lga_panel_test.c b/tools/lga_panel_test.c
 index 381e1a6..9430995 100644
 --- a/tools/lga_panel_test.c

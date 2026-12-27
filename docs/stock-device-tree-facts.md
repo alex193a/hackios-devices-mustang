@@ -61,14 +61,21 @@ and `userdata_exp.ai` sda34 (8 GiB) before it; `tools/mustang_install.py` holds 
 
 ## Cameras
 
-The four lwis camera nodes of the live tree (the common lga camera table is the Pixel 10's and names other sensors):
+The four lwis camera nodes of the live tree (the common lga camera table is the Pixel 10's and names other sensors). The
+camera library (`liblyric_hwl.so`) gives their register widths and numbers: boitata `0x08ef` at `0x0000` (16-bit),
+all three taotie `0x08, 0x58` at `0x0016`/`0x0017` (8-bit values):
 
 | Camera | node-name | Bus | Address | Notes |
 |---|---|---|---|---|
-| main | `sensor-boitata` | I3C `i3c-master@3bf11000` (bus 1) | 0x3d | 16-bit registers; reset `lsios` pad 13; MCLK2 (`lsios_mclk2_clk`); `gpio4` supply |
-| front | `sensor-taotie-front` | I2C 8 (`i2c@3a311000`) | 0x1a | 16-bit; reset `lsioe` pad 6; MCLK3 |
-| ultra-wide | `sensor-taotie-uw` | I2C 13 (`i2c@3a361000`) | 0x1a | 16-bit; reset `lsioe` pad 10; MCLK1 |
-| telephoto | `sensor-taotie-tele` | I2C 3 (`i2c@3bf31000`) | 0x33 | 16-bit; reset `lsios` pad 21; MCLK6; OIS reset `lsios` pad 30 |
+| main | `sensor-boitata` | I3C `i3c-master@3bf11000` (bus 1, reg `0x3bf14000`) | 0x3d | 16-bit registers, ID 0x08ef at 0x0000; reset `lsios` pad 13; MCLK2 (`lsios_mclk2_clk`); `ois_enable` DA9188 pad 1; `gpio4` supply; `lwis,power-up-to-suspend`; resume reset 7000 us; `i3c-dcr=0x82` |
+| front | `sensor-taotie-front` | I2C 8 (`i2c@3a311000`) | 0x1a | 8-bit registers, ID 0x08,0x58 at 0x0016/0x0017; reset `lsioe` pad 6; MCLK3 |
+| ultra-wide | `sensor-taotie-uw` | I2C 13 (`i2c@3a361000`) | 0x1a | 8-bit registers, ID 0x08,0x58 at 0x0016/0x0017; reset `lsioe` pad 10; MCLK1; `gpio4` supply; `lwis,power-up-to-suspend`; resume reset 5000 us |
+| telephoto | `sensor-taotie-tele` | I2C 3 (`i2c@3bf31000`) | 0x33 | 8-bit registers, ID 0x08,0x58 at 0x0016/0x0017; reset `lsios` pad 21; MCLK6; OIS reset `lsios` pad 30; `gpio3` supply; `lwis,power-up-to-suspend`; resume reset 5000 us |
+
+Power: an SLG51002 at I2C 7 0x75 (pad 8) has LDO 1..8 at 2850/2850/2900/2900/2850/1150/1150/1150 mV
+(ldo1..5 1200 mV base step 10, ldo6..8 400 mV base step 5) and GPIO 3/4 as switches at registers 0x1712/0x1713;
+PP3200_CAM_BB (RT6160, pad 9), PP1350_CAM (pad 15), PP2200_RCAM_ANA (pad 2), PP0950_RCAM (pad 5), L22S_CAMIO 1.85 V (LDO 22S).
+Each module's power sequence lists its rails, pads and delays (module_power_seq@0 main, @2 ultra-wide, @3 telephoto, @4 front).
 
 Flash: `flash-lm3644` on I2C bus 7 (`lsioe_cli7_i2c`), 0x63, enable `lsios` pad 22 (the common driver's bus,
 address and pad already match).
