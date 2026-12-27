@@ -158,27 +158,92 @@ index 2a4c6dc..477bf17 100644
  
  driver LGA_SENSORS
  	file    bsd/dev/hakios.lga_sensors.c
+diff --git a/drivers/soc/lga/aoc/hakios.aoc_params.h b/drivers/soc/lga/aoc/hakios.aoc_params.h
+index 6b6ae65..ec43ed7 100644
+--- a/drivers/soc/lga/aoc/hakios.aoc_params.h
++++ b/drivers/soc/lga/aoc/hakios.aoc_params.h
+@@ -5,7 +5,9 @@
+  * anything that tells one phone from another. Plain C with no kernel headers (tools/lga-aoc-test.sh).
+  *
+  * Google's driver sends these 28, in this order, and so does this one. Each value is what that driver sends on this phone:
+- *   the board           the phone's device tree overlays (dtbo, all nine for "FL5": 0x70303, revision 0x10000)
++ *   the board           the phone's device tree overlays: the Pixel 10 (frankel, "FL5") 0x70303, the Pixel 10 Pro XL
++ *                       (mustang, "MT5") 0x70503, both revision 0x10000 (the live tree's aoc-board-id / aoc-board-rev;
++ *                       passed in: lga_board_aoc())
+  *   the chip            revision (major << 4 | minor) and product from the device tree's "soc_compatible" B0: 1.0, 5
+  *   GNSS                2, the overlay's gnss-type
+  *   Wi-Fi, Bluetooth    0: the tree has no wifi-chip and no bt-chip
+@@ -43,11 +45,11 @@ struct aoc_param {
+ };
+ 
+ static inline void
+-aoc_params_list(struct aoc_param p[AOC_PARAMS], uint32_t seed)
++aoc_params_list(struct aoc_param p[AOC_PARAMS], uint32_t seed, uint32_t board, uint32_t board_rev)
+ {
+ 	const struct aoc_param list[AOC_PARAMS] = {
+-		{ 0x1001, 0x00070303 },                                 /* the board: frankel */
+-		{ 0x1002, 0x00010000 },                                 /* its revision */
++		{ 0x1001, board },                                       /* the board: frankel or mustang (lga_board_aoc()) */
++		{ 0x1002, board_rev },                                  /* its revision */
+ 		{ 0x1003, 0 },                                          /* its SRAM was repaired */
+ 		{ 0x1005, AOC_MEMORY_PA },
+ 		{ 0x1006, AOC_MEMORY_SIZE },
+@@ -89,11 +91,11 @@ aoc_put32(volatile uint8_t *at, uint32_t v)
+ 
+ /* the block, the magic last. `at` is at the start of a page */
+ static inline void
+-aoc_params_write(volatile uint8_t *at, uint32_t seed)
++aoc_params_write(volatile uint8_t *at, uint32_t seed, uint32_t board, uint32_t board_rev)
+ {
+ 	struct aoc_param p[AOC_PARAMS];
+ 
+-	aoc_params_list(p, seed);
++	aoc_params_list(p, seed, board, board_rev);
+ 	aoc_put32(at + 4, AOC_PARAMS);
+ 	aoc_put32(at + 8, AOC_PARAMS_BYTES);
+ 	for (uint32_t i = 0; i < AOC_PARAMS; i++) {
+diff --git a/drivers/soc/lga/aoc/hakios.lga_aoc.c b/drivers/soc/lga/aoc/hakios.lga_aoc.c
+index 3fdf318..47f83ec 100644
+--- a/drivers/soc/lga/aoc/hakios.lga_aoc.c
++++ b/drivers/soc/lga/aoc/hakios.lga_aoc.c
+@@ -226,7 +226,15 @@ start_it(bool *begun)
+ 		return why;
+ 	}
+ 	say("lga_aoc: the security processor found the firmware good\n");
+-	aoc_params_write(shared->at, lga_aoc_hw_seed());
++	{
++		uint32_t board = 0x00070303u, board_rev = 0x00010000u;
++
++		if (!lga_board_aoc(&board, &board_rev)) {
++			say("lga_aoc: the loader named no phone this kernel knows: the firmware is told the first Tensor G5 board "
++			    "(%x)\n", board);
++		}
++		aoc_params_write(shared->at, lga_aoc_hw_seed(), board, board_rev);
++	}
+ 	AOC_ORDER();
+ 	now_runs(true);
+ 	why = state_is(AOC_ASK_START, AOC_RUNNING, "started");
 diff --git a/drivers/soc/lga/board/hakios.lga_board.h b/drivers/soc/lga/board/hakios.lga_board.h
-index 1fc4ff0..13e39d4 100644
+index 1fc4ff0..c69193d 100644
 --- a/drivers/soc/lga/board/hakios.lga_board.h
 +++ b/drivers/soc/lga/board/hakios.lga_board.h
-@@ -14,16 +14,32 @@
+@@ -10,20 +10,69 @@
+ #define HAKIOS_LGA_BOARD_H
+ 
+ #include <stdbool.h>
++#include <stdint.h>
+ #include <string.h>
  #include <pexpert/device_tree.h>
  
- static inline bool
--lga_board_is_phone(void)
++static inline bool
 +lga_board_is_a_phone(void)
- {
--	static const char phone[] = "frankel";
++{
 +	/* the loader names the phone it started on in /arm-io's device_type: platforms/frankel.c, platforms/mustang.c */
 +	static const char phones[] = "frankel\0mustang";
- 	DTEntry node;
- 	void const *prop;
- 	unsigned int size;
- 
--	return SecureDTLookupEntry(NULL, "/arm-io", &node) == kSuccess &&
--	       SecureDTGetProperty(node, "device_type", &prop, &size) == kSuccess &&
--	       size >= sizeof(phone) && memcmp(prop, phone, sizeof(phone)) == 0;
++	DTEntry node;
++	void const *prop;
++	unsigned int size;
++
 +	if (SecureDTLookupEntry(NULL, "/arm-io", &node) != kSuccess ||
 +	    SecureDTGetProperty(node, "device_type", &prop, &size) != kSuccess) {
 +		return false;
@@ -193,10 +258,46 @@ index 1fc4ff0..13e39d4 100644
 +	return false;
 +}
 +
-+static inline bool
-+lga_board_is_phone(void)
-+{
+ static inline bool
+ lga_board_is_phone(void)
+ {
+-	static const char phone[] = "frankel";
 +	return lga_board_is_a_phone();
++}
++
++/*
++ * The board number and revision the always-on core's firmware is told when it starts (hakios.aoc_params.h): a fact of
++ * the phone from its own device tree overlays. The Pixel 10 (frankel) is 0x70303, the Pixel 10 Pro XL (mustang) 0x70503
++ * (the phone's live /sys/firmware/fdt: /aoc@9000000 aoc-board-id / aoc-board-rev, 2026-12-27); both revision 0x10000.
++ * False when the loader did not name a phone this kernel knows (QEMU's qemu-lga, say): the caller keeps its own.
++ */
++static inline bool
++lga_board_aoc(uint32_t *board, uint32_t *rev)
++{
++	static const struct { const char *name; uint32_t board, rev; } phones[] = {
++		{ "frankel", 0x00070303u, 0x00010000u },
++		{ "mustang", 0x00070503u, 0x00010000u },
++	};
+ 	DTEntry node;
+ 	void const *prop;
+ 	unsigned int size;
+ 
+-	return SecureDTLookupEntry(NULL, "/arm-io", &node) == kSuccess &&
+-	       SecureDTGetProperty(node, "device_type", &prop, &size) == kSuccess &&
+-	       size >= sizeof(phone) && memcmp(prop, phone, sizeof(phone)) == 0;
++	if (SecureDTLookupEntry(NULL, "/arm-io", &node) != kSuccess ||
++	    SecureDTGetProperty(node, "device_type", &prop, &size) != kSuccess) {
++		return false;
++	}
++	for (unsigned i = 0; i < sizeof(phones) / sizeof(phones[0]); i++) {
++		unsigned int n = (unsigned)strlen(phones[i].name) + 1;
++		if (size >= n && memcmp(prop, phones[i].name, n) == 0) {
++			*board = phones[i].board;
++			*rev = phones[i].rev;
++			return true;
++		}
++	}
++	return false;
  }
  
  #endif /* HAKIOS_LGA_BOARD_H */
@@ -225,6 +326,40 @@ index ac4fe5c..d22e3cd 100755
  }
  TARGET = os.environ.get('UEFI_TARGET') or 'redwood'
  if TARGET not in DEVICES:
+diff --git a/tools/aoc_model.h b/tools/aoc_model.h
+index 056b3e8..06f9ba6 100644
+--- a/tools/aoc_model.h
++++ b/tools/aoc_model.h
+@@ -154,6 +154,7 @@ bad(const char *what)
+ 	}
+ }
+ bool lga_board_is_phone(void) { return M.is_phone; }
++bool lga_board_aoc(uint32_t *board, uint32_t *rev) { *board = 0x00070303; *rev = 0x00010000; return M.is_phone; }
+ char hakios_lga_abl_slot(void) { return 'a'; }
+ 
+ /* ---- memory and registers ---- */
+diff --git a/tools/lga-aoc-test.sh b/tools/lga-aoc-test.sh
+index 97d0aa9..194dfc1 100755
+--- a/tools/lga-aoc-test.sh
++++ b/tools/lga-aoc-test.sh
+@@ -101,7 +101,7 @@ mistake $D '	lga_aoc_hw_release();
+ ' '' 'the reset not let go'
+ mistake $D '	lga_aoc_bells_open();
+ ' '' 'nobody listening when it starts'
+-mistake $D '	aoc_params_write(shared->at, lga_aoc_hw_seed());
++mistake $D '		aoc_params_write(shared->at, lga_aoc_hw_seed(), board, board_rev);
+ ' '' 'started without being told anything'
+ mistake $D 'why = state_is(AOC_ASK_START, AOC_RUNNING, "started");
+ 	why = why != NULL ? why : wait_online(shared);' 'why = state_is(AOC_ASK_START, AOC_RUNNING, "started");' 'its tables read before it has written them'
+@@ -122,7 +122,7 @@ mistake $H '	ml_io_unmap((vm_offset_t)whole.at, image->shared);
+ ' '' 'the image still mapped when it is checked'
+ mistake $H 'aoc_ipc_out(&whole, header_at, image->header, image->header_size);' 'aoc_ipc_out(&whole, header_at, image->header, 512);' 'part of the header forgotten'
+ # what it is told
+-mistake $K '{ 0x1001, 0x00070303 },' '{ 0x1001, 0x00070403 },' "the Pixel 10 Pro's board"
++mistake $K '{ 0x1001, board },' '{ 0x1001, board ^ 0x300 },' "the Pixel 10 Pro's board"
+ mistake $K '{ 0x1009, 1 },' '{ 0x1009, 0 },' 'the voltage as the 10 Pro was told'
+ mistake $K '{ 0x1012, 0x10 },' '{ 0x1012, 0 },' 'no chip revision'
+ mistake $K '{ 0x1015, 1 },' '{ 0x1015, 0 },' "not what Android's daemon sets"
 diff --git a/tools/lga-panel-test.sh b/tools/lga-panel-test.sh
 index 9b17d0e..84c452a 100755
 --- a/tools/lga-panel-test.sh
@@ -238,6 +373,18 @@ index 9b17d0e..84c452a 100755
  mistake hakios.lga_panel.h '(hz != 60 && hz != 120) || !lga_panel_hz_fits(kind, hz)) {' '(hz < 60 || hz > 120) || !lga_panel_hz_fits(kind, hz)) {' "a rate between the two taken for one of them"
  mistake hakios.lga_panel.h '	if (kind < 0 || kind >= GS_PANEL_COUNT) {
  		return false;
+diff --git a/tools/lga_aoc_kernel.h b/tools/lga_aoc_kernel.h
+index 722ea8c..f93811e 100644
+--- a/tools/lga_aoc_kernel.h
++++ b/tools/lga_aoc_kernel.h
+@@ -34,6 +34,7 @@ void test_at_boot(void (*f)(void));
+ int say(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+ bool PE_parse_boot_argn(const char *name, void *value, int size);
+ bool lga_board_is_phone(void);
++bool lga_board_aoc(uint32_t *board, uint32_t *rev);
+ 
+ typedef int wait_result_t, kern_return_t;
+ typedef void *thread_call_t, *thread_call_param_t, *event_t;
 diff --git a/tools/lga_panel_test.c b/tools/lga_panel_test.c
 index 381e1a6..9430995 100644
 --- a/tools/lga_panel_test.c

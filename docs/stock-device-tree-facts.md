@@ -21,6 +21,7 @@ The SoC's shared facts are in `socs/lga/README.md`; this file is what is true of
 | Modem | `cpif` (`samsung,exynos-cp`, `mif,name = "s5400"`) on PCIe channel 0, `pcie@c500000`; shared memory `samsung,exynos-cp-shmem` |
 | Charger / gauge | MAX77779 on SPMI (`spmi@53f1000`, behind its i2cm bridge), read only |
 | Reserved memory | all fixed-address `reserved-memory` nodes of this tree (see `xnuloader/platforms/mustang.c` keep-out) + ABL's `pkvm_guest_firmware` 0x8af00000, `sec_dram` 0xf7000000, `bl31_dram` 0xffe00000 |
+| Always-on core | `aoc@9000000` (`google,aoc`): `aoc-board-cfg = "MT5"`, `aoc-board-id = <0x70503>`, `aoc-board-rev = <0x10000>`, `gnss-type = <2>`, `sensor_1v8`/`sensor_3v3` supplies |
 
 ## Keys
 
@@ -57,6 +58,13 @@ region of the live tree is in the loader's keep-out list (`xnuloader/platforms/m
 UFS: `google,ufshc` 0x3c400000, behind an SMMUv3, the boot device. LUN 0's own table was read from the phone
 (`pull-boot-info.sh`): 62,387,200 blocks of 4096, 35 partitions, `userdata` sda35 LBA 4,597,990..62,387,194
 and `userdata_exp.ai` sda34 (8 GiB) before it; `tools/mustang_install.py` holds the constants.
+
+## Always-on core
+
+`aoc@9000000` (`google,aoc`, memory at 0x8d200000) is told the board's numbers at start: this phone's own tree has
+`aoc-board-cfg = "MT5"`, `aoc-board-id = <0x70503>` and `aoc-board-rev = <0x10000>` (the Pixel 10's is 0x70303). The
+kernel's AoC parameters (`hakios.aoc_params.h`, key 0x1001/0x1002) take them from the loader's board name
+(`lga_board_aoc()`: mustang 0x70503, frankel 0x70303, revision 0x10000 both; in `patches/scion-kernel-mustang.patch`).
 
 ## Modem, Wi-Fi and Bluetooth
 

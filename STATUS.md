@@ -14,7 +14,8 @@ to laguna; commits up to `62ca954`). It now uses Scion's base: [Scion-Project/sc
 shim `socs/lga/shim`) and this repository as `devices/mustang`. The U-Boot board files, the lga address layer
 and the loader patch of the earlier route are in git history, not in the tree: the SoC layer is `socs/lga`'s now.
 The kernel-side mustang changes (loader platform `mustang`, `mkxnuimg.py` target, the board check, the `google,mtea`
-panel, `LGA_TOUCH_BUS` needing only `LGA_AOC`, the shim chooser row) are in `patches/`.
+panel, `LGA_TOUCH_BUS` needing only `LGA_AOC`, the AoC firmware told this phone's board id 0x70503, the shim chooser
+row) are in `patches/`.
 
 ## 2026-12-27, the phone's own facts (read in Android, read only)
 
