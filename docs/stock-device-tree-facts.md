@@ -86,6 +86,15 @@ EEPROM at 0x50, and the main EEPROM is at bus 1, 0x24. The stock main sensor and
 Flash: `flash-lm3644` on I2C bus 7 (`lsioe_cli7_i2c`), 0x63, enable `lsios` pad 22 (the common driver's bus,
 address and pad already match).
 
+The sensors' own modes and settings lists were read from the phone's camera library (`liblyric_hwl.so`) by
+running its four SensorSettingsV3 provider static initializers in an ARM64 emulator: see
+`docs/mustang-camera-modes.md` for the provider/init-list/mode-list offsets, the chosen 4:3 15-30 fps RAW10
+mode of each sensor (boitata 4080x3072, frame lines 10928, line pixels 6120, pixel clock 2007040 kHz; taotie
+front 3840x2736 / 3900 / 7500 / 878180 kHz; uw 4032x3024 / 3900 / 7500 / 878180 kHz; tele 4032x3024 / 3882 /
+7500 / 877360 kHz), the first/last pairs and lengths of their long lists, and that all four are C-PHY 3-trio
+sensors (boitata ~2720 Msym/s, taotie 1962 Msym/s). The scion driver's Pixel 10 mode tables are still the ones
+in use; the C-PHY PHY settings for those two symbol rates remain to be extracted.
+
 ## PCIe ports
 
 Both `google,lga-pcie` ports at the same addresses as every lga; this phone's own tree:
