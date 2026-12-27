@@ -41,10 +41,12 @@ scion-kernel).
 ## Panel
 
 `google,gs-mtea` on DSI0, command mode, 1344 x 2992, 60 Hz in the live tree (the phone reports mode
-`1344x2992@60:60`, brightness 4637). The panel driver's tables in scion-kernel (`hakios.gs_panels.h`,
-`hakios.lga_panel.c`) hold only the Pixel 10's `flea` (1080 x 2424) and `fleb` so far; `mtea` is to be added
-(the 1344 x 2992 mode and its own timings, DSC, brightness range and rate commands are in Google's
-`panel-gs-bmea.c` of the Pixel 10 family kernel, which carries the MTEA facts beside BZEA).
+`1344x2992@60:60`, brightness 4637). The lga panel tables in scion-kernel (`hakios.gs_panels.h`) now carry
+`mtea` beside the Pixel 10's `flea` (1080 x 2424) and `fleb` (from Google's `panel-gs-bmea.c`, which holds the
+MTEA facts beside BZEA): timings 88/24/44 and 12/4/22, DSC 672 x 34 in two slices, 128 bpp, DSI 1368/1346
+Mbps, 4 lanes, brightness 492..13418 normal and 13419..16383 HBM (late), sleep/wake. Its 60/120 Hz switch in
+Google's driver is a long B0/B9/BD feature sequence, not the simple commands the lga driver sends, so no rate
+is sent for mtea yet.
 
 ## Memory and storage
 

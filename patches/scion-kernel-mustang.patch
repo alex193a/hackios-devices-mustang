@@ -1,3 +1,145 @@
+diff --git a/drivers/display/panel/lga/hakios.gs_panels.h b/drivers/display/panel/lga/hakios.gs_panels.h
+index c51b14c..65b4dd1 100644
+--- a/drivers/display/panel/lga/hakios.gs_panels.h
++++ b/drivers/display/panel/lga/hakios.gs_panels.h
+@@ -23,6 +23,7 @@
+  *
+  *   private/google-modules/display/panels/muzel/panel-gs-flea.c   ("google,gs-flea", MODULE_AUTHOR Safayat Ullah)
+  *   private/google-modules/display/panels/muzel/panel-gs-fleb.c   ("google,gs-fleb", MODULE_AUTHOR Cathy Hsu)
++ *   private/google-modules/display/panels/muzel/panel-gs-bmea.c   ("google,gs-mtea", MODULE_AUTHOR ...; the MTEA part)
+  *   private/google-modules/display/common/gs_panel/gs_panel_funcs_defaults.c   (gs_panel_get_panel_rev: the build code)
+  *   private/google-modules/display/common/gs_panel/gs_panel.c      (ext_info_regs: 0xDA 0xDB 0xDC 0xA1)
+  *
+@@ -30,9 +31,11 @@
+  * fleb_change_frequency()) and is put to sleep and woken with (flea_off_cmds, fleb_off_cmds, the two init lists' first
+  * command and the enable functions' last).
+  *
+- * Which of the two a frankel carries is in its device tree (lga-frankel-display.dtsi lists both, with DSI at 756 Mbps:
+- * "google,gs-flea" and "google,gs-fleb"), chosen by the boot loader; which a given phone has is read from the panel
+- * (hakios.lga_panel.h: lga_panel_kind_of_pps).
++ * Which panel a phone carries is in its device tree (frankel's lga-frankel-display.dtsi lists flea and fleb, with DSI
++ * at 756 Mbps; mustang's Pixel 10 Pro XL tree lists google,gs-mtea, 1344 x 2992, DSI at 1368 Mbps), chosen by the boot
++ * loader; which a given phone has is read from the panel (hakios.lga_panel.h: lga_panel_kind_of_pps). The mtea's rate
++ * change is a long feature sequence in Google's driver, not one of the few commands this driver sends: it stays at the
++ * rate the boot loader left (hz_60/hz_120 empty).
+  * The struct and its layout are Scion's; the numbers are Google's. Plain C, no kernel header (tools/arch-layers.conf: a
+  * codec, exercised by tools/lga_panel_test.c).
+  */
+@@ -108,7 +111,8 @@ struct gs_panel_fact {
+ 
+ #define GS_PANEL_FLEA   0
+ #define GS_PANEL_FLEB   1
+-#define GS_PANEL_COUNT  2
++#define GS_PANEL_MTEA   2
++#define GS_PANEL_COUNT  3
+ 
+ static const struct gs_panel_fact gs_panels[GS_PANEL_COUNT] = {
+ 	[GS_PANEL_FLEA] = {
+@@ -159,6 +163,31 @@ static const struct gs_panel_fact gs_panels[GS_PANEL_COUNT] = {
+ 		.off = { 2, { { 1, { 0x28 }, 100 }, { 1, { 0x10 }, 120 } } },
+ 		.on = { 2, { { 1, { 0x11 }, 120 }, { 1, { 0x29 }, 0 } } },
+ 	},
++	[GS_PANEL_MTEA] = {
++		/* panel-gs-bmea.c (the MTEA panel): 1344 x 2992 (WQHD) and 1080 x 2404 (FHD) modes, MTEA_WQHD_*, MTEA_DIMENSION_MM,
++		 * pps_configs[PANEL_TYPE_MTEA][1], MTEA_MIPI_DSI_FREQ_MBPS_DEFAULT/ALTERNATIVE, .data_lane_cnt = 4,
++		 * bmea_brt_configs (PANEL_REV_GE(EVT1) first, then PROTO1_1, then PROTO1); BMEA_TE_USEC_60HZ/120HZ */
++		.name = "google-mtea", .compatible = "google,gs-mtea",
++		.hdisplay = 1344, .vdisplay = 2992,
++		.hfp = 88, .hsa = 24, .hbp = 44, .vfp = 12, .vsa = 4, .vbp = 22,
++		.width_mm = 70, .height_mm = 156,
++		.te_usec_60 = 8598, .te_usec_120 = 275,
++		.dsc_slice_width = 672, .dsc_slice_height = 34, .dsc_count = 2, .dsc_bpp_x16 = 128,
++		.dsi_mbps = 1368, .dsi_mbps_alt = 1346, .lanes = 4,
++		.late = { .dbv_min = 492, .dbv_max = 13418, .hbm_min = 13419, .hbm_max = 16383,
++		          .nits_min = 1, .nits_max = 1450, .hbm_nits_max = 2250, .dbv_140_nits = 4637 },
++		/* the prototypes: PROTO1's 702-13084 and PROTO1.1's 512-13084; the narrower range is kept here */
++		.early = { .dbv_min = 702, .dbv_max = 13084, .hbm_min = 13085, .hbm_max = 16383,
++		           .nits_min = 2, .nits_max = 1250, .hbm_nits_max = 2050, .dbv_140_nits = 4837 },
++		/* bmea_change_frequency() is a long B0/B9/BD feature sequence (bmea_set_panel_feat): no rate is sent here */
++		.hz_60 = { 0, { { 0, { 0 }, 0 } } },
++		.hz_120 = { 0, { { 0, { 0 }, 0 } } },
++		.hz_more_rev = GS_REV_NONE,
++		/* bmea_disable(): display off and 20 ms, then sleep in and 100 ms; the init list's sleep out and 120 ms, then
++		 * display on */
++		.off = { 2, { { 1, { 0x28 }, 20 }, { 1, { 0x10 }, 100 } } },
++		.on = { 2, { { 1, { 0x11 }, 120 }, { 1, { 0x29 }, 0 } } },
++	},
+ };
+ 
+ #endif /* HAKIOS_GS_PANELS_H */
+diff --git a/drivers/display/panel/lga/hakios.lga_panel.c b/drivers/display/panel/lga/hakios.lga_panel.c
+index c61057d..e77ece6 100644
+--- a/drivers/display/panel/lga/hakios.lga_panel.c
++++ b/drivers/display/panel/lga/hakios.lga_panel.c
+@@ -23,7 +23,7 @@
+  *                 0xDB, 0xDC: the build code gives the revision, as Google's driver decodes it) and the brightness the
+  *                 boot loader set (0x52). Nothing is written but the DSI host's command FIFO for those reads.
+  *   lga_panel=2   (the default) the same, then the brightness, the sleep and the rate as above.
+- *   lga_panel_kind=1 flea, =2 fleb: which panel, whatever it answers. Without it the panel is asked (its compression
++ *   lga_panel_kind=1 flea, =2 fleb, =3 mtea: which panel, whatever it answers. Without it the panel is asked (its compression
+  *                 parameters differ: lga_panel_kind_of_pps); one that does not say gets only DBVs inside the normal range
+  *                 of both panels, at every revision (184-3427), the longer of the two panels' waits, and no rate.
+  *   lga_panel_brightness=N   the level set once the panel has answered.
+@@ -73,7 +73,7 @@ static uint32_t hz_told;                /* 0: no rate was sent, the panel is at
+ static const char *
+ panel_name(void)
+ {
+-	return kind == LGA_PANEL_EITHER ? "flea/fleb" : gs_panels[kind].name;
++	return kind == LGA_PANEL_EITHER ? "flea/fleb/mtea" : gs_panels[kind].name;
+ }
+ 
+ /* held: the lock. DCS 0x51 with a DBV the range allows */
+@@ -248,8 +248,8 @@ ask(void)
+ static void
+ take(void)
+ {
+-	if (hakios_panel_register(kind == GS_PANEL_FLEB ? "lga:fleb" : kind == GS_PANEL_FLEA ? "lga:flea" : "lga:flea/fleb",
+-	    panel_set) != 0) {
++	if (hakios_panel_register(kind == GS_PANEL_FLEB ? "lga:fleb" : kind == GS_PANEL_FLEA ? "lga:flea" :
++	    kind == GS_PANEL_MTEA ? "lga:mtea" : "lga:flea/fleb/mtea", panel_set) != 0) {
+ 		say("lga_panel: another panel driver holds the brightness\n");
+ 	} else if (start_level >= 0) {
+ 		(void)panel_set(start_level > 255 ? 255 : start_level);
+@@ -291,8 +291,8 @@ lga_panel_init(void)
+ 	if (mode == 0 || (!elsewhere && !lga_board_is_phone())) {
+ 		return;
+ 	}
+-	if (PE_parse_boot_argn("lga_panel_kind", &k, sizeof(k)) && (k == 1 || k == 2)) {
+-		kind = (int)k - 1;
++	if (PE_parse_boot_argn("lga_panel_kind", &k, sizeof(k)) && k >= 1 && k <= GS_PANEL_COUNT) {
++		kind = (int)k - 1;       /* 1 flea, 2 fleb, 3 mtea */
+ 	}
+ 	if (PE_parse_boot_argn("lga_panel_brightness", &level, sizeof(level))) {
+ 		start_level = (int)level;
+diff --git a/drivers/display/panel/lga/hakios.lga_panel.h b/drivers/display/panel/lga/hakios.lga_panel.h
+index 274d6ab..e61428f 100644
+--- a/drivers/display/panel/lga/hakios.lga_panel.h
++++ b/drivers/display/panel/lga/hakios.lga_panel.h
+@@ -272,9 +272,10 @@ lga_cri_reply_is_long(uint32_t hdr)
+ 
+ /*
+  * Every DCS command this driver may send, by its bytes: the brightness (0x51 and two bytes), display off (0x28) and on
+- * (0x29), sleep in (0x10) and out (0x11), the empty command (0x00), and the two panels' refresh-rate commands exactly as
+- * hakios.gs_panels.h has them (flea: 0xF0 0x5A 0x5A, 0x83 with 0x08 or 0x00, 0xF7 0x2F, 0xF0 0xA5 0xA5; fleb: 0x2F with
+- * 0x02 or 0x00). A command that is not one of these is not sent, whatever asks.
++ * (0x29), sleep in (0x10) and out (0x11), the empty command (0x00), and the two frankel panels' refresh-rate commands
++ * exactly as hakios.gs_panels.h has them (flea: 0xF0 0x5A 0x5A, 0x83 with 0x08 or 0x00, 0xF7 0x2F, 0xF0 0xA5 0xA5; fleb:
++ * 0x2F with 0x02 or 0x00). Mustang's mtea has no rate command here. A command that is not one of these is not sent,
++ * whatever asks.
+  */
+ static inline bool
+ lga_panel_may_send(const uint8_t *b, uint32_t len)
+@@ -341,7 +342,9 @@ lga_panel_hz_seq(int kind, uint8_t rev, uint32_t hz)
+ 	if (gs_panels[kind].hz_more_rev != GS_REV_NONE && (rev == gs_panels[kind].hz_more_rev || rev == GS_REV_UNKNOWN)) {
+ 		return 0;
+ 	}
+-	return hz == 60 ? &gs_panels[kind].hz_60 : &gs_panels[kind].hz_120;
++	const struct gs_panel_seq *seq = hz == 60 ? &gs_panels[kind].hz_60 : &gs_panels[kind].hz_120;
++
++	return seq->count == 0 ? 0 : seq;       /* mtea: no rate command in this driver (gs_panels.h) */
+ }
+ 
+ /* the commands that put a panel to sleep or wake it. They are the standard ones on both panels and differ only in the
 diff --git a/drivers/soc/lga/board/hakios.lga_board.h b/drivers/soc/lga/board/hakios.lga_board.h
 index 1fc4ff0..13e39d4 100644
 --- a/drivers/soc/lga/board/hakios.lga_board.h
@@ -65,6 +207,158 @@ index ac4fe5c..d22e3cd 100755
  }
  TARGET = os.environ.get('UEFI_TARGET') or 'redwood'
  if TARGET not in DEVICES:
+diff --git a/tools/lga-panel-test.sh b/tools/lga-panel-test.sh
+index 9b17d0e..84c452a 100755
+--- a/tools/lga-panel-test.sh
++++ b/tools/lga-panel-test.sh
+@@ -63,7 +63,7 @@ mistake hakios.gs_panels.h '.off = { 2, { { 1, { 0x28 }, 0 }, { 1, { 0x10 }, 120
+ 		.on = { 2,' "flea: display off without sleep in"
+ 
+ # the rate picked
+-mistake hakios.lga_panel.h 'return hz == 60 ? &gs_panels[kind].hz_60 : &gs_panels[kind].hz_120;' 'return hz != 60 ? &gs_panels[kind].hz_60 : &gs_panels[kind].hz_120;' "the two rates' commands swapped"
++mistake hakios.lga_panel.h 'const struct gs_panel_seq *seq = hz == 60 ? &gs_panels[kind].hz_60 : &gs_panels[kind].hz_120;' 'const struct gs_panel_seq *seq = hz != 60 ? &gs_panels[kind].hz_60 : &gs_panels[kind].hz_120;' "the two rates' commands swapped"
+ mistake hakios.lga_panel.h '(hz != 60 && hz != 120) || !lga_panel_hz_fits(kind, hz)) {' '(hz < 60 || hz > 120) || !lga_panel_hz_fits(kind, hz)) {' "a rate between the two taken for one of them"
+ mistake hakios.lga_panel.h '	if (kind < 0 || kind >= GS_PANEL_COUNT) {
+ 		return false;
+diff --git a/tools/lga_panel_test.c b/tools/lga_panel_test.c
+index 381e1a6..9430995 100644
+--- a/tools/lga_panel_test.c
++++ b/tools/lga_panel_test.c
+@@ -19,25 +19,32 @@ static int fails, checks;
+ static void
+ table(void)
+ {
++	static const struct { uint16_t h, v, dsi, dsi_alt; } want[GS_PANEL_COUNT] = {
++		[GS_PANEL_FLEA] = { 1080, 2424, 756, 740 },
++		[GS_PANEL_FLEB] = { 1080, 2424, 756, 740 },
++		[GS_PANEL_MTEA] = { 1344, 2992, 1368, 1346 },
++	};
++
+ 	for (int k = 0; k < GS_PANEL_COUNT; k++) {
+ 		const struct gs_panel_fact *p = &gs_panels[k];
+ 		const struct gs_panel_brightness *b[2] = { &p->late, &p->early };
+ 
+-		CHECK(p->hdisplay == 1080 && p->vdisplay == 2424);
++		CHECK(p->hdisplay == want[k].h && p->vdisplay == want[k].v);
+ 		CHECK(p->dsc_count * p->dsc_slice_width == p->hdisplay);        /* two slices make a line */
+ 		CHECK(p->vdisplay % p->dsc_slice_height == 0);                  /* whole slices make the picture */
+-		CHECK(p->dsc_bpp_x16 == 128 && p->lanes == 4 && p->dsi_mbps == 756 && p->dsi_mbps_alt == 740);
++		CHECK(p->dsc_bpp_x16 == 128 && p->lanes == 4 && p->dsi_mbps == want[k].dsi && p->dsi_mbps_alt == want[k].dsi_alt);
+ 		CHECK(p->te_usec_120 < p->te_usec_60);
+ 		for (int i = 0; i < 2; i++) {
+ 			CHECK(b[i]->dbv_min < b[i]->dbv_max);
+ 			CHECK(b[i]->hbm_min == b[i]->dbv_max + 1);              /* high brightness starts where normal ends */
+-			CHECK(b[i]->hbm_max <= 4095);                           /* 12-bit DBV */
++			CHECK(b[i]->hbm_max <= 16383);                          /* 16-bit DBV (mtea reaches 14 bits) */
+ 			CHECK(b[i]->dbv_140_nits > b[i]->dbv_min && b[i]->dbv_140_nits < b[i]->dbv_max);
+ 			CHECK(b[i]->nits_min < b[i]->nits_max && b[i]->nits_max < b[i]->hbm_nits_max);
+ 		}
+ 	}
+ 	CHECK(strcmp(gs_panels[GS_PANEL_FLEA].compatible, "google,gs-flea") == 0);
+ 	CHECK(strcmp(gs_panels[GS_PANEL_FLEB].compatible, "google,gs-fleb") == 0);
++	CHECK(strcmp(gs_panels[GS_PANEL_MTEA].compatible, "google,gs-mtea") == 0);
+ }
+ 
+ static void
+@@ -68,6 +75,10 @@ revisions(void)
+ 	CHECK(lga_panel_brightness_of(GS_PANEL_FLEA, GS_REV_PROTO1_2) == &gs_panels[GS_PANEL_FLEA].early);
+ 	CHECK(lga_panel_brightness_of(GS_PANEL_FLEB, GS_REV_PROTO1_2) == &gs_panels[GS_PANEL_FLEB].late);
+ 	CHECK(lga_panel_brightness_of(GS_PANEL_FLEB, GS_REV_PROTO1_1) == &gs_panels[GS_PANEL_FLEB].early);
++	CHECK(lga_panel_brightness_of(GS_PANEL_MTEA, GS_REV_MP) == &gs_panels[GS_PANEL_MTEA].late);
++	CHECK(lga_panel_brightness_of(GS_PANEL_MTEA, GS_REV_EVT1) == &gs_panels[GS_PANEL_MTEA].late);
++	CHECK(lga_panel_brightness_of(GS_PANEL_MTEA, GS_REV_PROTO1) == &gs_panels[GS_PANEL_MTEA].early);
++	CHECK(lga_panel_brightness_of(GS_PANEL_MTEA, GS_REV_PROTO1_1) == &gs_panels[GS_PANEL_MTEA].early);
+ 	CHECK(lga_panel_brightness_of(LGA_PANEL_EITHER, GS_REV_MP) == 0);
+ 	CHECK(lga_panel_brightness_of(7, GS_REV_MP) == 0);
+ }
+@@ -80,11 +91,15 @@ levels(void)
+ 	uint16_t lo, hi;
+ 
+ 	lga_panel_range(LGA_PANEL_EITHER, GS_REV_MP, &lo, &hi);
+-	CHECK(lo == 184 && hi == 3427);         /* inside every row of both tables */
++	CHECK(lo == 702 && hi == 3427);         /* inside every row of every panel's table */
+ 	lga_panel_range(GS_PANEL_FLEA, GS_REV_MP, &lo, &hi);
+ 	CHECK(lo == 128 && hi == 3499);
+ 	lga_panel_range(GS_PANEL_FLEB, GS_REV_MP, &lo, &hi);
+ 	CHECK(lo == 1 && hi == 3826);
++	lga_panel_range(GS_PANEL_MTEA, GS_REV_MP, &lo, &hi);
++	CHECK(lo == 492 && hi == 13418);
++	lga_panel_range(GS_PANEL_MTEA, GS_REV_PROTO1, &lo, &hi);
++	CHECK(lo == 702 && hi == 13084);
+ 	for (int k = -1; k < GS_PANEL_COUNT; k++) {
+ 		for (unsigned r = 0; r < sizeof(revs); r++) {
+ 			uint16_t prev = 0;
+@@ -126,6 +141,8 @@ commands(void)
+ 	CHECK(c[0] == 0x51 && c[1] == 0x02 && c[2] == 0xF5);
+ 	lga_panel_brightness_cmd(gs_panels[GS_PANEL_FLEB].late.dbv_max, c);
+ 	CHECK(c[0] == 0x51 && c[1] == 0x0E && c[2] == 0xF2);
++	lga_panel_brightness_cmd(gs_panels[GS_PANEL_MTEA].late.dbv_max, c);
++	CHECK(c[0] == 0x51 && c[1] == 0x34 && c[2] == 0x6A);       /* 13418, the mtea's normal-range top */
+ 	r[0] = 0x04; r[1] = 0xC9;
+ 	CHECK(lga_panel_dbv_of_reply(r) == 1225);
+ 	for (uint32_t d = 0; d < 4096; d++) {
+@@ -193,6 +210,12 @@ rates(void)
+ 		CHECK(lga_panel_hz_seq(GS_PANEL_FLEA, revs[i], 60) != 0 && lga_panel_hz_seq(GS_PANEL_FLEA, revs[i], 120) != 0);
+ 	}
+ 	CHECK(gs_panels[GS_PANEL_FLEA].hz_more_rev == GS_REV_NONE && gs_panels[GS_PANEL_FLEB].hz_more_rev == GS_REV_EVT1_1);
++	CHECK(gs_panels[GS_PANEL_MTEA].hz_more_rev == GS_REV_NONE);
++	/* mtea's driver changes rate with a long feature sequence this driver does not send: never a rate */
++	for (unsigned i = 0; i < sizeof(revs); i++) {
++		CHECK(lga_panel_hz_seq(GS_PANEL_MTEA, revs[i], 60) == 0);
++		CHECK(lga_panel_hz_seq(GS_PANEL_MTEA, revs[i], 120) == 0);
++	}
+ 	CHECK(lga_panel_rev(0x44) == GS_REV_EVT1_1 && GS_REV_NONE != GS_REV_UNKNOWN);
+ 	for (int c = 0; c < 256; c++) {
+ 		CHECK(lga_panel_rev((uint8_t)c) != GS_REV_NONE);        /* no build code decodes to "no revision" */
+@@ -213,6 +236,26 @@ rates(void)
+ 		CHECK(lga_panel_kind_of_pps(pps, sizeof(pps)) == GS_PANEL_FLEA);
+ 		pps[11] = 24;
+ 		CHECK(lga_panel_kind_of_pps(pps, sizeof(pps)) == GS_PANEL_FLEB);
++		/* mtea: 2992 lines of 1344 in two slices of 672 by 34 */
++		{
++			static const uint8_t mtea[LGA_PANEL_PPS_BYTES] = { 0x12, 0, 0, 0x89, 0x30, 0x80, 0x0B, 0xB0, 0x05, 0x40, 0, 34, 0x02, 0xA0 };
++
++			CHECK(lga_panel_kind_of_pps(mtea, sizeof(mtea)) == GS_PANEL_MTEA);
++			CHECK(lga_panel_kind_of_pps(mtea, sizeof(mtea) - 1) == LGA_PANEL_EITHER);
++			for (uint32_t i = 6; i < LGA_PANEL_PPS_BYTES; i++) {
++				uint8_t one[LGA_PANEL_PPS_BYTES];
++
++				for (uint32_t v = 0; v < 256; v++) {
++					if (v == mtea[i]) {
++						continue;
++					}
++					memcpy(one, mtea, sizeof(one));
++					one[i] = (uint8_t)v;
++					CHECK(lga_panel_kind_of_pps(one, sizeof(one)) == LGA_PANEL_EITHER);
++				}
++			}
++		}
++		pps[11] = 24;
+ 		CHECK(lga_panel_kind_of_pps(pps, sizeof(pps) - 1) == LGA_PANEL_EITHER);
+ 		CHECK(lga_panel_kind_of_pps(0, sizeof(pps)) == LGA_PANEL_EITHER);
+ 		/* any other number in any of the eight bytes is neither panel */
+@@ -244,6 +287,8 @@ sleeps(void)
+ 	CHECK(q->count == 2 && cmd_is(&q->cmd[0], 1, 0x28, 0, 0, 0) && cmd_is(&q->cmd[1], 1, 0x10, 0, 0, 120));
+ 	q = lga_panel_power_seq(GS_PANEL_FLEB, false);
+ 	CHECK(q->count == 2 && cmd_is(&q->cmd[0], 1, 0x28, 0, 0, 100) && cmd_is(&q->cmd[1], 1, 0x10, 0, 0, 120));
++	q = lga_panel_power_seq(GS_PANEL_MTEA, false);
++	CHECK(q->count == 2 && cmd_is(&q->cmd[0], 1, 0x28, 0, 0, 20) && cmd_is(&q->cmd[1], 1, 0x10, 0, 0, 100));
+ 
+ 	/* sleep out and its 120 ms, then display on: never display on before the panel is out of sleep */
+ 	for (int k = 0; k < GS_PANEL_COUNT; k++) {
+@@ -304,7 +349,11 @@ allowed(void)
+ 		q[2] = &gs_panels[k].off;
+ 		q[3] = &gs_panels[k].on;
+ 		for (int s = 0; s < 4; s++) {
+-			CHECK(lga_panel_seq_ok(q[s]));
++			if (k == GS_PANEL_MTEA && s < 2) {
++				CHECK(q[s]->count == 0);        /* mtea's rates: none in this driver */
++			} else {
++				CHECK(lga_panel_seq_ok(q[s]));
++			}
+ 		}
+ 	}
+ 
 diff --git a/xnuloader/devicetree.c b/xnuloader/devicetree.c
 index 4804a40..694b608 100644
 --- a/xnuloader/devicetree.c

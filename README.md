@@ -55,7 +55,7 @@ same shape with this phone's differences.
 | `docs/stock-device-tree-facts.md` | the Pixel 10 Pro XL's own hardware facts, from its live device tree |
 | `STATUS.md` | the phone's facts, what was read and where it came from (2026-12-27) |
 | `tools/` | the backup, carve and iOS tools of the earlier port; still useful for the phone's storage facts (`tests/install-tools-test.py` passes on the real GPT) |
-| `patches/scion-kernel-mustang.patch` | the kernel-side mustang support (loader platform `mustang`, `mkxnuimg` target, board check), applied to scion-kernel |
+| `patches/scion-kernel-mustang.patch` | the kernel-side mustang support (loader platform `mustang`, `mkxnuimg` target, board check, the `google,mtea` panel in the lga panel tables and test), applied to scion-kernel |
 | `patches/scion-soc-lga-mustang.patch` | the shim chooser's row for mustang's key pads, applied to socs/lga |
 
 ## The hardware
@@ -75,9 +75,10 @@ table (`socs/lga/README.md`). This phone's own:
 | Reserved memory | all DRAM carve-outs of the live tree + ABL's `pkvm_guest_firmware` (0x8af00000), `sec_dram` (0xf7000000) and `bl31_dram` (0xffe00000) | live FDT; `xnuloader/platforms/mustang.c` |
 
 **This phone differs from the Pixel 10 (frankel)** where the lga drivers were written for frankel's tree:
-the panel (`google-mtea`, 1344 x 2992) instead of flea/fleb (1080 x 2424), and the touch controller (Synaptics
-TCM) instead of FocalTech FT3683U. The SoC's own blocks (display controller DC9x00, UFS host, USB, CPM,
-watchdogs, keys) are the same. The loader's platform is `mustang` (from this phone's own FDT).
+the panel (`google-mtea`, 1344 x 2992 -- added to the panel tables beside flea/fleb; its rate switch, a long
+feature sequence in Google's driver, is not sent here) and the touch controller (Synaptics TCM) instead of
+FocalTech FT3683U. The SoC's own blocks (display controller DC9x00, UFS host, USB, CPM, watchdogs, keys) are
+the same. The loader's platform is `mustang` (from this phone's own FDT).
 
 ## Applying the kernel-side patches
 
@@ -97,7 +98,7 @@ make kernel        # and: make loader; then devices/mustang/mkimage.sh -k hakios
 
 ## What is not done yet
 
-- the panel's facts for `google,mtea` are not yet in `drivers/display/panel/lga/hakios.gs_panels.h` (flea/fleb only);
-- a driver for the Synaptics TCM on SPI 20 is not written (the lga touch driver is FocalTech);
+- a driver for the Synaptics TCM on SPI 20 is not written (the lga touch driver is FocalTech); the panel's
+  `google,mtea` is in the tables (brightness, sleep/wake, identity) but its 60/120 Hz switch is not sent yet;
 - the Pixel 10 Pro XL's own camera/audio/sensor boards are not checked against the lga drivers;
 - nothing has run on a phone: the boot loader is locked, and unlocking wipes it.

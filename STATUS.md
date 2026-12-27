@@ -83,7 +83,9 @@ chooser row) are in `patches/`.
 
 1. Unlock the bootloader (it erases the phone: `fastboot flashing unlock`), then `pull-firmware.sh` with its
    real list.
-2. Add `google,mtea` (1344 x 2992) to the lga panel tables (`hakios.gs_panels.h`, `hakios.lga_panel.c`); write
-   the Synaptics TCM touch driver (TouchComm v1 on lga SPI 20 with its reset pin and supplies) in
+2. Write the Synaptics TCM touch driver (TouchComm v1 on lga SPI 20 with its reset pin and supplies) in
    `devices/mustang/drivers/input/`.
 3. Build the loader/kernel with the patches, make an image with `mkimage.sh`, run `run.sh`.
+4. The `google,mtea` panel is in the panel tables (`patches/scion-kernel-mustang.patch`: 1344 x 2992, DSC,
+   brightness 492..13418 normal / 13419..16383 HBM, sleep/wake) and tested on the host; its 60/120 Hz rate
+   switch (Google's long feature sequence) is not sent by the lga panel driver yet.
